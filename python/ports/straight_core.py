@@ -1,5 +1,6 @@
 """Pitch-analysis functions ported from legacy_STRAIGHT (Apache-2.0), MulticueF0v14.m."""
 import numpy as np
+from scipy.fft import rfft
 
 from mlcompat import colon, fftfilt, hanning, rnd
 
@@ -9,17 +10,19 @@ class NeedsRandomInput(ValueError):
 
 
 def first_autocorrelation(x, fs, center, window_ms):
+    """One value per window centre."""
     wl = int(rnd(fs * window_ms / 1000))
     nfft = 2 ** int(np.ceil(np.log2(wl)))
-    at = center + np.arange(1, wl + 1) - int(rnd(wl / 2))
+    at = np.atleast_1d(center)[:, None] + np.arange(1, wl + 1) - int(rnd(wl / 2))
     xt = x[np.clip(at, 1, x.size) - 1]
-    if np.abs(xt).sum() < 1e-20:
+    if (np.abs(xt).sum(axis=1) < 1e-20).any():
         raise NeedsRandomInput("silent frame in first_autocorrelation")
-    power = np.abs(np.fft.fft(xt * hanning(wl), nfft)) ** 2
     fx = np.arange(nfft) / nfft * fs
     last = min(int(np.argmin(np.abs(fx - 4000))) + 1, nfft // 2)
+    f = rfft(xt * hanning(wl), nfft, axis=1)[:, :last]
+    power = f.real ** 2 + f.imag ** 2
     c = np.cos(2 * np.pi * fx[:last] / (fx[last - 1] * 2))
-    return (c * power[:last]).sum() / power[:last].sum()
+    return (c * power).sum(axis=1) / power.sum(axis=1)
 
 
 def analytic_filterbank(x, fs, f0floor, channels, per_octave, stretch, harmonic):
@@ -78,21 +81,19 @@ def combine_candidates(f0_if, cn_if, f0_ac, cn_ac, beta, weight_ac, weight_if, f
     lg = np.log2(grid)
     rel_if, rel_ac = (np.maximum(0.000000001, (c - c[:, 0].min()) / (c[:, 0].max() - c[:, 0].min()))
                       for c in (cn_if, cn_ac))
+
+    def density(rel, f):
+        return sum(rel[:n, j, None] ** 2 * np.exp(-((np.log2(f[:n, j, None]) - lg) / beta) ** 2) for j in range(3))
+
+    m = np.sqrt(weight_if * density(rel_if, f0_if) + weight_ac * density(rel_ac, f0_ac)) / np.sqrt(2)
+    is_peak = np.diff(m, prepend=m[:, :1]) * np.diff(m, append=m[:, -1:]) < 0
+    ranked = np.argsort(np.where(is_peak, -m, np.inf), axis=1, kind="stable")
+    count = is_peak.sum(axis=1)
+    at = np.take_along_axis(ranked, np.minimum(np.arange(6), np.maximum(count, 1)[:, None] - 1), axis=1)
+    found = count > 0
+    rows = np.flatnonzero(found)[:, None]
     f0, pl = np.zeros((n, 6)), np.zeros((n, 6))
-    for i in range(n):
-        def density(rel, f):
-            return sum(rel[i, j] ** 2 * np.exp(-((np.log2(f[i, j]) - lg) / beta) ** 2) for j in range(3))
-        m = np.sqrt(weight_if * density(rel_if, f0_if) + weight_ac * density(rel_ac, f0_ac)) / np.sqrt(2)
-        peaks = np.flatnonzero(np.diff(m, prepend=m[0]) * np.diff(m, append=m[-1]) < 0)
-        if peaks.size == 0:
-            continue
-        ranked = peaks[np.argsort(-m[peaks], kind="stable")]
-        for j in range(6):
-            if j >= ranked.size:
-                pl[i, j], f0[i, j] = pl[i, j - 1], f0[i, j - 1]
-            else:
-                k = ranked[j]
-                pl[i, j], f0[i, j] = _peak(m[k - 1:k + 2], k + 1)
+    pl[found], f0[found] = _peak([m[rows, at[found] + d] for d in (-1, 0, 1)], at[found] + 1)
     return f0floor * 2.0 ** (f0 / per_octave), pl
 
 
@@ -109,13 +110,12 @@ def _derivative_norms(f):
 def refine_f0(x, fs, f0raw, nfft, eta, harmonics, shift_ms, first, last):
     frames = f0raw.size
     f0i = np.where(f0raw == 0, 160.0, f0raw)
-    fax = np.arange(nfft) / nfft * fs
+    half = nfft // 2 + 1
+    fax = np.arange(half) / nfft * fs
     shift = shift_ms / 1000 * fs
     x = np.concatenate([np.zeros(nfft), x, np.zeros(nfft)])
-    ec1 = np.cos(2 * np.pi * np.arange(nfft) / nfft)
-    ac1 = np.zeros(frames)
     tt = (np.arange(1, nfft + 1) - nfft / 2) / fs
-    rr = np.exp(-1j * np.arange(nfft) / nfft * 2 * np.pi)
+    rr = np.exp(-1j * np.arange(half) / nfft * 2 * np.pi)[:, None]
     w1 = np.maximum(0, 1 - np.abs(tt * 100 / eta))
     w1 = w1[w1 > 0]
     wg = np.exp(-np.pi * (tt * 100 / eta) ** 2)
@@ -125,36 +125,42 @@ def refine_f0(x, fs, f0raw, nfft, eta, harmonics, shift_ms, first, last):
     xo = np.arange(wo.size) / nlo
     if first * last < 0:
         first, last = 1, frames
-    half = nfft // 2 + 1
+    k = np.arange(first - 1, last)
+    f0i[k] = np.maximum(f0i[k], 40)
+    position = [colon(0, 1 / nlo * f / 100, 1) for f in f0i[k]]
+    size = np.array([p.size for p in position])
+    longest = size.max()
+    inside = np.arange(longest)[:, None] < size
+    wa = np.zeros((longest, k.size))
+    wa.T[inside.T] = np.interp(np.concatenate(position), xo, wo)
+    at = np.arange(longest)[:, None] + rnd(nfft - size / 2 + k * shift).astype(int)
+    at = np.minimum(at, x.size - 2)
+    dc = (x[at] * inside).sum(axis=0) / size
+    if ((np.abs(x[at - 1]) * inside).sum(axis=0) < 1e-20).any():
+        raise NeedsRandomInput("silent frame in refine_f0")
+    f0_, f1, f2 = (rfft((x[at + d] - dc) * wa, nfft, axis=0) for d in (-1, 0, 1))
+    for f in (f0_, f1, f2):
+        f[f == 0] += 0.000000001
+    fd, fd0 = f2 * rr - f1, f1 * rr - f0_
+    p, p0 = (f.real ** 2 + f.imag ** 2 for f in (f1, f0_))
+    crf = fax[:, None] + (f1.real * fd.imag - f1.imag * fd.real) / p * fs / np.pi / 2
+    crf0 = fax[:, None] + (f0_.real * fd0.imag - f0_.imag * fd0.real) / p0 * fs / np.pi / 2
     pif, dpif, pwm = (np.zeros((half, frames)) for _ in range(3))
-    for k in range(first - 1, last):
-        f0i[k] = max(f0i[k], 40)
-        wa = np.interp(colon(0, 1 / nlo * f0i[k] / 100, 1), xo, wo)
-        at = np.arange(wa.size) + int(rnd(nfft - wa.size / 2 + k * shift))
-        dc = x[at].mean()
-        if np.abs(x[at - 1]).sum() < 1e-20:
-            raise NeedsRandomInput("silent frame in refine_f0")
-        f0_, f1, f2 = (np.fft.fft((x[at + d] - dc) * wa, nfft) for d in (-1, 0, 1))
-        for f in (f0_, f1, f2):
-            f[f == 0] += 0.000000001
-        fd, fd0 = f2 * rr - f1, f1 * rr - f0_
-        crf = fax + (f1.real * fd.imag - f1.imag * fd.real) / np.abs(f1) ** 2 * fs / np.pi / 2
-        crf0 = fax + (f0_.real * fd0.imag - f0_.imag * fd0.real) / np.abs(f0_) ** 2 * fs / np.pi / 2
-        pif[:, k] = crf[:half] * 2 * np.pi
-        dpif[:, k] = (crf[:half] - crf0[:half]) * 2 * np.pi
-        pwm[:, k] = np.abs(f1[:half])
-        p = np.abs(f1) ** 2
-        ac1[k] = (p * ec1).sum() / p.sum()
+    pif[:, k] = crf * 2 * np.pi
+    dpif[:, k] = (crf - crf0) * 2 * np.pi
+    pwm[:, k] = np.sqrt(p)
+    both = np.full((half, 1), 2.0)
+    both[[0, -1]] = 1
+    ac1 = np.zeros(frames)
+    ac1[k] = (both * np.cos(2 * np.pi * np.arange(half) / nfft)[:, None] * p).sum(axis=0) / (both * p).sum(axis=0)
     step = fs / nfft * 2 * np.pi
     slope = np.diff(pif, axis=0, append=pif[-1:]) / step
     dslope = np.diff(dpif, axis=0, append=dpif[-1:]) / step * fs
     c1, c2 = _derivative_norms(shift_ms)
     fxx = (np.arange(half) + 0.5) / nfft * fs * 2 * np.pi
-    noise = np.empty_like(slope)
     with np.errstate(over="ignore"):
-        for k in range(half):
-            c2 = c2 * (fxx[k] / 2 / np.pi) ** 2
-            noise[k] = (dslope[k] / np.sqrt(c2)) ** 2 + (slope[k] / np.sqrt(c1)) ** 2
+        c2 = np.cumprod(np.concatenate([[c2], (fxx / 2 / np.pi) ** 2]))[1:, None]
+        noise = (dslope / np.sqrt(c2)) ** 2 + (slope / np.sqrt(c1)) ** 2
     sml = int(rnd(1.5 * fs / 1000 / 2 / shift_ms)) * 2 + 1
     smb = int(rnd((sml - 1) / 2))
     h = hanning(sml)

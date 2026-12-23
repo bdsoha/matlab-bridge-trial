@@ -19,7 +19,7 @@ def whole(a):
 
 @export(FILE + "zfirstac")
 def _(x, fs, ix, wlms):
-    return core.first_autocorrelation(x.ravel(order="F"), num(fs), whole(ix), num(wlms))
+    return core.first_autocorrelation(x.ravel(order="F"), num(fs), whole(ix), num(wlms)).reshape(1, 1)
 
 
 @export(FILE + "zmultanalytFineCSPB")
@@ -48,5 +48,6 @@ def _(x, fs, f0raw, fftl, eta, nhmx, shiftm, nl, nu):
 
 @export(FILE + "zfirstacAll")
 def _(x, fs, n):
-    x, fs = x.ravel(order="F"), num(fs)
-    return np.array([[core.first_autocorrelation(x, fs, int(rnd(i / 1000 * fs)), 30) for i in range(1, whole(n) + 1)]])
+    fs = num(fs)
+    centers = rnd(np.arange(1, whole(n) + 1) / 1000 * fs).astype(int)
+    return core.first_autocorrelation(x.ravel(order="F"), fs, centers, 30).reshape(1, -1)
