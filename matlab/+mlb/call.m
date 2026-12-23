@@ -17,29 +17,34 @@ s.n = s.n + 1;
 mlb.state(s);
 base = sprintf('%s/io_%s_%d', s.home, s.session, s.n);
 r = struct('id', id, 'nargout', n);
-r.args = in;
+[r.args, big] = mlb.pack(in, [base '_in']);
 if nargin > 3
-    r.expected = expected;
+    [r.expected, more] = mlb.pack(expected, [base '_expected']);
+    big = big || more;
 end
-request = [base '_in.mat'];
-reply = [base '_out.mat'];
-save('-v6', request, 'r');
+save('-v6', [base '_in.mat'], 'r');
 try
-    msg = urlread(s.url, 'get', {'token', s.token, 'request', request, 'reply', reply});
+    msg = mlb.send(base);
 catch e
+    s = mlb.state();
     s.url = '';
+    s.socket = [];
     mlb.state(s);
-    if exist(request, 'file'), delete(request); end
+    delete([base '_*']);
     error('mlb:connection', 'The Python service stopped answering (%s). The next call starts it again.', e.message);
 end
 if ~strncmp(msg, 'ok', 2)
+    if big
+        delete([base '_*']);
+    end
     error('mlb:python', 'Python error in %s:\n%s', id, msg);
 end
 if nargin > 3
     out = {};
     return
 end
+reply = [base '_out.mat'];
 v = load(reply);
 delete(reply);
-out = v.out(:)';
+out = mlb.unpack(v.out(:)', [base '_out']);
 end

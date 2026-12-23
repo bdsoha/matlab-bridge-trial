@@ -34,4 +34,7 @@ fid = fopen(info);
 s.url = fgetl(fid);
 s.token = fgetl(fid);
 fclose(fid);
+s.java = ~exist('OCTAVE_VERSION', 'builtin') && usejava('jvm') && ~strcmp(getenv('MLB_CONNECTION'), 'url');
+s.socket = [];
+s.busy = false;
 end

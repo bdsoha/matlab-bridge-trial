@@ -4,7 +4,8 @@ persistent s
 if nargin
     s = new;
 elseif isempty(s)
-    s = struct('home', getenv('MLB_HOME'), 'ids', {{}}, 'modes', {{}}, 'counts', [], 'url', '', 'token', '', 'n', 0, 'failed', 0);
+    s = struct('home', getenv('MLB_HOME'), 'ids', {{}}, 'modes', {{}}, 'counts', [], 'url', '', 'token', '', 'n', 0, 'failed', 0, ...
+        'java', false, 'socket', [], 'to', [], 'from', [], 'busy', false);
     if isempty(s.home)
         s.home = fullfile(tempdir, 'mlb');
     end

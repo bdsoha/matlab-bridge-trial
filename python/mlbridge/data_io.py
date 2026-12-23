@@ -65,15 +65,60 @@ def load_mat(path):
     return exact
 
 
+RAW_BYTES = 1_000_000
+
+
+def raw_dtype(name):
+    return np.dtype({"logical": "u1", "double": "f8", "single": "f4"}.get(name, name))
+
+
+def read_raw(items, base):
+    """Load the arrays that MATLAB wrote to raw files."""
+    for k, m in enumerate(items):
+        if not (isinstance(m, dict) and "mlb_raw" in m):
+            continue
+        name, path = m["mlb_raw"], f"{base}_{k + 1}.bin"
+        shape = tuple(int(n) for n in m["size"].ravel())
+        dtype, count = raw_dtype(name), int(np.prod(shape))
+        a = np.fromfile(path, dtype, count).reshape(shape, order="F")
+        if m["complex"].item():
+            c = np.empty(shape, np.result_type(dtype, np.complex64), order="F")
+            c.real, c.imag = a, np.fromfile(path, dtype, count, offset=count * dtype.itemsize).reshape(shape, order="F")
+            a = c
+        items[k] = a.view(bool) if name == "logical" else a
+        os.unlink(path)
+    return items
+
+
+def write_raw(items, base):
+    out = []
+    for k, a in enumerate(items):
+        if not (isinstance(a, np.ndarray) and a.dtype.kind in "biufc" and a.nbytes >= RAW_BYTES):
+            out.append(a)
+            continue
+        part = a.real.dtype
+        name = {"b": "logical", "f": {4: "single", 8: "double"}.get(part.itemsize)}.get(part.kind, part.name)
+        if name is None:
+            raise TypeError(f"MATLAB has no type for {a.dtype}.")
+        with open(f"{base}_{k + 1}.bin", "wb") as f:
+            for piece in (a.real, a.imag) if a.dtype.kind == "c" else (a,):
+                np.ascontiguousarray(piece.T).tofile(f)
+        out.append({"mlb_raw": name, "size": np.array([a.shape], float), "complex": np.array([[a.dtype.kind == "c"]])})
+    return out
+
+
 def load_request(path):
     r = load_mat(path)["r"][0, 0]
     d = {n: r[n] for n in r.dtype.names}
-    return {"id": str(d["id"][0]), "nargout": int(d["nargout"].item()), "args": to_python(d["args"]) or [],
-            "expected": to_python(d["expected"]) if "expected" in d else None}
+    base = str(path).removesuffix(".mat")
+    return {"id": str(d["id"][0]), "nargout": int(d["nargout"].item()),
+            "args": read_raw(to_python(d["args"]) or [], base),
+            "expected": read_raw(to_python(d["expected"]), base.removesuffix("_in") + "_expected") if "expected" in d else None}
 
 
 def save_reply(path, outputs):
+    outputs = write_raw([to_matlab(o) for o in outputs], str(path).removesuffix(".mat"))
     tmp = f"{path}.tmp"
     with open(tmp, "wb") as f:
-        sio.savemat(f, {"out": to_matlab(list(outputs))}, format="5")
+        sio.savemat(f, {"out": to_matlab(outputs)}, format="5")
     os.replace(tmp, path)

@@ -45,7 +45,8 @@ for f in sorted(Path("out/rec").glob("*/recordings/*/*.mat")):
 for k in sorted(total):
     print(f"{k:30s} {total[k]:8d} values, strict {strict[k] / total[k]:7.2%}, outside 10x band: port {band[k]}, original's own reruns {reruns[k].tolist()}, "
           f"typical move: original {np.median(own_moves[k]):.1e}, port {np.median(port_moves[k]):.1e}, worst {worst[k]:.1e}")
-left = 0
+left = len(list(Path("out").rglob("io_*")))
+print("data files left behind:", left)
 for info in Path("out").rglob("service_*.txt"):
     try:
         urllib.request.urlopen(info.read_text().split()[0], timeout=3)

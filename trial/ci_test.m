@@ -66,15 +66,39 @@ addpath(fullfile(here, 'pieces')); h = @GcBs;
 tic; for i = 1:2000, h(1, 0); end; b = toc;
 tic; for i = 1:2000, mlb.run(h, 1, 0); end
 fprintf('One wrapped call staying in MATLAB: %.3f ms\n', (toc - b) / 2000 * 1000);
-for mb = [8 32]
-    z = randn(mb * 131072, 1); z(end) = 1;
-    tic; mlb.call(id, 1, {z, fs, 100, 30}); fprintf('One Python call with a %d MB input: %.0f ms\n', mb, toc * 1000);
+s = mlb.state(); had_java = s.java;
+if had_java
+    s.java = false; mlb.state(s);
+    tic; for i = 1:50, mlb.call(id, 1, in); end
+    fprintf('Same call without the open connection: %.2f ms\n', toc / 50 * 1000);
+    s = mlb.state(); s.java = true; mlb.state(s);
 end
+fprintf('Open connection in use: %d\n', had_java);
+bad = [bad, echo_types()];
+for mb = [1 8 32 128 512]
+    z = randn(1024, mb * 128);
+    f1 = [tempname '.mat'];
+    tic; save('-v6', f1, 'z'); a1 = toc; tic; q = load(f1); a2 = toc; delete(f1); clear q
+    q = mlb.call('demo/echo', 1, {z});
+    tic; q = mlb.call('demo/echo', 1, {z}); b1 = toc;
+    fprintf('%4d MB to Python and back: %.0f ms (MATLAB alone saving and loading a MAT file: %.0f + %.0f ms), same %d\n', mb, b1 * 1000, a1 * 1000, a2 * 1000, isequal(q{1}, z));
+    if ~isequal(q{1}, z), bad{end+1} = 'large array'; end %#ok<AGROW>
+end
+clear z q
 
 bad = [bad, expect_error('silent frame', 'NeedsRandomInput', id, {zeros(5000, 1), fs, 100, 30})];
 bad = [bad, expect_error('missing arguments', 'missing 3', id, {x})];
 bad = [bad, expect_error('no port', 'no Python version', 'none/none', {x})];
-s = mlb.state(); s.url = 'http://127.0.0.1:9/'; mlb.state(s);
+if had_java
+    s = mlb.state(); s.busy = true; mlb.state(s);
+    s.to.write(uint8(sprintf('GET /?token=%s&call=none HTTP/1.1\r\n\r\n', s.token)));
+    if ~isequal(one, mlb.call(id, 1, in)), bad{end+1} = 'reply of an interrupted call'; end
+end
+s = mlb.state();
+g = dir(fullfile(s.home, 'service_*.txt'));
+w = regexp(strtrim(fileread(fullfile(s.home, g(end).name))), '\s+', 'split');
+if ispc, system(['taskkill /F /PID ' w{3} ' > nul']); else, system(['kill -9 ' w{3}]); end
+pause(1);
 bad = [bad, expect_error('service gone', 'stopped answering', id, in)];
 if ~isequal(one, mlb.call(id, 1, in)), bad{end+1} = 'restart'; end
 
