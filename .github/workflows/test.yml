@@ -1,0 +1,51 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matlab:
+    name: ${{ matrix.release }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        release: [R2021a, latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q tests
+        env:
+          PYTHONPATH: python
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: ${{ matrix.release }}
+          products: Signal_Processing_Toolbox
+      - name: Tell MATLAB where Python is
+        shell: bash
+        run: |
+          python - <<'EOF' >> "$GITHUB_ENV"
+          import os, sys
+          print("MLB_PYTHON=" + sys.executable)
+          print("PYTHONPATH=" + os.path.abspath("python"))
+          print("MLB_CONTRACTS=" + os.path.abspath("contracts/tolerances.json"))
+          print("MLB_PORTS=ports.straight")
+          print("PYTHONUTF8=1")
+          EOF
+      - uses: matlab-actions/run-command@v3
+        with:
+          command: addpath('matlab','trial'); ci_test
+      - name: Compare recorded calls
+        if: always()
+        shell: bash
+        run: sleep 5; python trial/check.py
+      - name: Service logs
+        if: failure()
+        shell: bash
+        run: find out -name 'service_*.log' -o -name problems.log | head -5 | xargs -r tail -n 20

@@ -1,0 +1,4 @@
+{
+  "default": {"rtol": 1e-12, "atol_scale": 1e-13,
+              "reason": "Set 2026-12-23 before any port existed. An element passes if its error is within rtol of its own value or atol_scale of the largest value in that output."}
+}
