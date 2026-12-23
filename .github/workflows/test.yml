@@ -42,14 +42,6 @@ jobs:
         timeout-minutes: 8
         with:
           command: addpath('matlab','trial'); ci_test
-      - uses: actions/upload-artifact@v7
-        if: always() && matrix.os == 'ubuntu-latest'
-        with:
-          name: recordings-${{ matrix.release }}
-          path: |
-            out/rec
-            out/noise_*
-          retention-days: 3
       - name: Compare recorded calls
         if: always()
         shell: bash

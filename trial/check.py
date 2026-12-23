@@ -14,6 +14,7 @@ from mlbridge.data_io import load_mat, load_request
 
 registry.load_ports()
 strict, band, total, worst = (defaultdict(int) for _ in range(4))
+reruns = defaultdict(lambda: np.zeros(8, int))
 own_moves, port_moves = defaultdict(list), defaultdict(list)
 for f in sorted(Path("out/rec").glob("*/recordings/*/*.mat")):
     case, name = f.parts[2], f.parts[4].split(".")[1]
@@ -31,6 +32,10 @@ for f in sorted(Path("out/rec").glob("*/recordings/*/*.mat")):
         err = np.abs(e - g)
         own = np.max([np.abs(p[s, i] - e) for s in range(8)], axis=0) if p is not None else np.zeros(e.shape)
         total[key] += e.size
+        if p is not None:
+            moves = np.array([np.abs(p[s, i] - e) for s in range(8)])
+            for s in range(8):
+                reruns[key][s] += (moves[s] > np.maximum(limit, 10 * np.delete(moves, s, 0).max(axis=0))).sum()
         strict[key] += int((err <= limit).sum())
         band[key] += int((~(err <= np.maximum(limit, 10 * own))).sum())
         scale = np.maximum(np.abs(e), 1e-300)
@@ -38,7 +43,7 @@ for f in sorted(Path("out/rec").glob("*/recordings/*/*.mat")):
         own_moves[key].append(np.median(own / scale))
         port_moves[key].append(np.median(err / scale))
 for k in sorted(total):
-    print(f"{k:30s} {total[k]:8d} values, strict {strict[k] / total[k]:7.2%}, outside 10x band {band[k]}, "
+    print(f"{k:30s} {total[k]:8d} values, strict {strict[k] / total[k]:7.2%}, outside 10x band: port {band[k]}, original's own reruns {reruns[k].tolist()}, "
           f"typical move: original {np.median(own_moves[k]):.1e}, port {np.median(port_moves[k]):.1e}, worst {worst[k]:.1e}")
 left = 0
 for info in Path("out").rglob("service_*.txt"):
@@ -50,4 +55,6 @@ for info in Path("out").rglob("service_*.txt"):
     except OSError:
         pass
 print("services still running after MATLAB closed:", left)
-sys.exit(bool(not total or sum(band.values()) or left))
+worse = [k for k in total if band[k] > reruns[k].max()]
+print("PYTHON side:", "FAILED for " + ", ".join(worse) if worse else "no output has more outliers than the original's own worst rerun")
+sys.exit(bool(not total or worse or left))

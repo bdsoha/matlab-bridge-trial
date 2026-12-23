@@ -2,6 +2,7 @@
 import os
 
 import numpy as np
+from scipy.signal import lfilter
 
 REFERENCE = os.environ.get("MLB_REFERENCE", "matlab")
 
@@ -25,9 +26,5 @@ def hanning(n):
 
 
 def fftfilt(b, x):
-    """FIR filter along the last axis."""
-    b, x = np.asarray(b), np.asarray(x)
-    n = 2 ** int(np.ceil(np.log2(x.shape[-1] + b.size - 1)))
-    if np.iscomplexobj(b) or np.iscomplexobj(x):
-        return np.fft.ifft(np.fft.fft(x, n) * np.fft.fft(b, n))[..., :x.shape[-1]]
-    return np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(b, n), n)[..., :x.shape[-1]]
+    """FIR filter along the last axis, computed directly: one long FFT spreads round-off from large values to small ones."""
+    return lfilter(b, [1.0], x, axis=-1)
