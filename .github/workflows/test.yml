@@ -8,7 +8,7 @@ jobs:
   matlab:
     name: ${{ matrix.release }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +39,7 @@ jobs:
           print("PYTHONUTF8=1")
           EOF
       - uses: matlab-actions/run-command@v3
+        timeout-minutes: 8
         with:
           command: addpath('matlab','trial'); ci_test
       - name: Compare recorded calls

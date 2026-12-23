@@ -15,6 +15,9 @@ bad = {};
 home_to(fullfile(out, 'main'));
 tic; mlb.call('MulticueF0v14/zfirstac', 1, {x, fs, 100, 30});
 fprintf('First start of the service: %.1f s\n', toc);
+for i = 1:5
+    tic; mlb.call('MulticueF0v14/zfirstac', 1, {x, fs, 100, 30}); fprintf('Call %d: %.1f ms\n', i, toc * 1000);
+end
 v = {'original', 'matlab'; 'wrapped', 'matlab'; 'wrapped', 'shadow'; 'wrapped', 'python'; 'wrapped_loop', 'python'; 'wrapped', 'matlab'; 'original', 'matlab'};
 t = zeros(3, size(v, 1));
 for r = 1:3
@@ -25,6 +28,7 @@ for r = 1:3
         set_all(F, v{k, 2});
         randn('state', 1); %#ok<RAND>
         tic; [f{k}, u{k}, a{k}] = MulticueF0v14(x, fs, p); t(r, k) = toc; %#ok<AGROW>
+        fprintf('  round %d %s %s %.2f s\n', r, v{k, 1}, v{k, 2}, t(r, k));
         rmpath(d);
     end
 end
