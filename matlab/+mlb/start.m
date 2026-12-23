@@ -1,18 +1,21 @@
 function s = start(s)
 %START Start the Python service for this session.
 if ~exist(s.home, 'dir')
-    mkdir(s.home);
+    [made, why] = mkdir(s.home);
+    if ~made
+        error('mlb:disk', 'Cannot make the bridge folder %s (%s). Set MLB_HOME to a folder you can write to.', s.home, why);
+    end
 end
-if exist('OCTAVE_VERSION', 'builtin')
-    pid = getpid();
-else
-    pid = feature('getpid');
-end
+pid = feature('getpid');
 s.session = sprintf('%d_%d', pid, round(rem(now, 1) * 1e8));
 info = fullfile(s.home, ['service_' s.session '.txt']);
 python = getenv('MLB_PYTHON');
 if isempty(python)
     python = 'python';
+end
+[bad, text] = system(sprintf('"%s" -V', python));
+if bad
+    error('mlb:start', 'Cannot run Python. Check MLB_PYTHON (%s).\n%s', python, text);
 end
 args = sprintf('-m mlbridge.serve --home "%s" --info "%s" --parent %d', s.home, info, pid);
 logfile = fullfile(s.home, ['service_' s.session '.log']);
@@ -26,6 +29,12 @@ for i = 1:300
         break
     end
     pause(0.1);
+    if i == 30
+        [bad, text] = system(sprintf('"%s" -c "import mlbridge.serve"', python));
+        if bad
+            error('mlb:start', 'Python cannot load the bridge. Check MLB_PYTHON (%s) and PYTHONPATH.\n%s', python, text);
+        end
+    end
 end
 if ~exist(info, 'file')
     error('mlb:start', 'The Python service did not start. See %s', logfile);
@@ -34,7 +43,7 @@ fid = fopen(info);
 s.url = fgetl(fid);
 s.token = fgetl(fid);
 fclose(fid);
-s.java = ~exist('OCTAVE_VERSION', 'builtin') && usejava('jvm') && ~strcmp(getenv('MLB_CONNECTION'), 'url');
+s.java = usejava('jvm') && ~strcmp(getenv('MLB_CONNECTION'), 'url');
 s.socket = [];
 s.busy = false;
 end

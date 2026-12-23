@@ -1,9 +1,21 @@
-function out = call(id, n, in, expected)
+function [out, changed] = call(id, n, in, names, expected)
 %CALL Run a function in the Python service.
+%   IN holds the inputs, then the values of the globals in NAMES.
+%   OUT holds the outputs, then the values of the globals in CHANGED.
+if nargin < 4
+    names = {};
+end
+for k = 1:numel(in)
+    where = sprintf('Input %d of %s', k, id);
+    if k > numel(in) - numel(names)
+        where = sprintf('Global %s, used by %s,', names{k - numel(in) + numel(names)}, id);
+    end
+    mlb.check(in{k}, where);
+end
 s = mlb.state();
 if isempty(s.url)
     if (now - s.failed) * 1440 < 5
-        error('mlb:start', 'The Python service failed to start less than 5 minutes ago. See the service logs in %s, or run "clear functions" to try again now.', s.home);
+        error('mlb:start', 'The Python service failed to start less than 5 minutes ago. See the service logs in %s, or run mlb.reset to try again now.', s.home);
     end
     try
         s = mlb.start(s);
@@ -17,10 +29,16 @@ s.n = s.n + 1;
 mlb.state(s);
 base = sprintf('%s/io_%s_%d', s.home, s.session, s.n);
 r = struct('id', id, 'nargout', n);
+r.names = names;
 [r.args, big] = mlb.pack(in, [base '_in']);
-if nargin > 3
+if nargin > 4
     [r.expected, more] = mlb.pack(expected, [base '_expected']);
     big = big || more;
+end
+w = whos('r');
+if w.bytes > 1.9e9
+    delete([base '_*']);
+    error('mlb:size', 'A struct or cell sent to %s holds more than 1.9 GB. Pass its large arrays as separate inputs.', id);
 end
 save('-v6', [base '_in.mat'], 'r');
 try
@@ -39,12 +57,14 @@ if ~strncmp(msg, 'ok', 2)
     end
     error('mlb:python', 'Python error in %s:\n%s', id, msg);
 end
-if nargin > 3
-    out = {};
+out = {};
+changed = {};
+if nargin > 4
     return
 end
 reply = [base '_out.mat'];
 v = load(reply);
 delete(reply);
 out = mlb.unpack(v.out(:)', [base '_out']);
+changed = v.changed(:)';
 end

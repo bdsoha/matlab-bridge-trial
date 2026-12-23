@@ -4,23 +4,29 @@ function varargout = run(f, varargin)
 s = mlb.state();
 id = mlb.id(f);
 k = strcmp(id, s.ids);
+varargout = cell(1, nargout);
 if ~any(k)
-    [varargout{1:nargout}] = f(varargin{:});
+    [varargout{:}] = f(varargin{:});
     return
 end
+g = s.globals{k};
 switch s.modes{k}
     case 'record'
-        varargout = mlb.record(id, f, nargout, varargin);
+        varargout = mlb.record(id, f, nargout, varargin, g);
     case 'shadow'
-        [varargout{1:nargout}] = f(varargin{:});
+        before = mlb.getglobal(g);
+        [varargout{:}] = f(varargin{:});
         try
-            mlb.call(id, nargout, varargin, varargout);
+            mlb.call(id, nargout, [varargin, before], g, [varargout, mlb.getglobal(g)]);
         catch e
             mlb.problem(id, e.message);
         end
     case 'python'
-        varargout = mlb.call(id, nargout, varargin);
+        [out, changed] = mlb.call(id, nargout, [varargin, mlb.getglobal(g)], g);
+        n = numel(out) - numel(changed);
+        mlb.setglobal(changed, out(n+1:end));
+        varargout = out(1:n);
     otherwise
-        [varargout{1:nargout}] = f(varargin{:});
+        [varargout{:}] = f(varargin{:});
 end
 end

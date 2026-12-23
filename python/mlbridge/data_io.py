@@ -9,28 +9,94 @@ import scipy.io as sio
 import scipy.sparse as sp
 
 
+MATLAB_TYPES = {"f4", "f8", "c8", "c16", "i1", "i2", "i4", "i8", "u1", "u2", "u4", "u8", "b1"}
+
+
+class Cell(list):
+    """A MATLAB cell. A plain list becomes a row; this remembers other shapes."""
+
+    def __init__(self, items=(), shape=None):
+        super().__init__(items)
+        self.shape = shape or (1, len(self))
+
+
+class StructArray(Cell):
+    """A MATLAB struct array: a list of dicts."""
+
+    def __init__(self, items=(), shape=None, fields=()):
+        super().__init__(items, shape)
+        self.fields = tuple(fields) or tuple(self[0]) if self else tuple(fields)
+
+
+class Globals(dict):
+    """MATLAB globals a function may read. Assign a new value to change one in MATLAB."""
+
+    def __init__(self, values):
+        super().__init__(values)
+        self.changed = []
+        for v in values.values():
+            if isinstance(v, np.ndarray):
+                v.flags.writeable = False
+
+    def __setitem__(self, name, value):
+        if name not in self:
+            raise KeyError(f"{name} is not listed for this function. Add it with mlb.globals in MATLAB.")
+        super().__setitem__(name, value)
+        if name not in self.changed:
+            self.changed.append(name)
+
+
 def to_python(v):
-    if isinstance(v, np.ndarray) and v.dtype.names:
+    if isinstance(v, np.ndarray) and v.dtype.names is not None:
         items = [{n: to_python(e[n]) for n in v.dtype.names} for e in v.ravel(order="F")]
-        return items[0] if v.size == 1 else items
+        return items[0] if v.size == 1 else StructArray(items, v.shape, v.dtype.names)
     if isinstance(v, np.ndarray) and v.dtype == object:
-        return [to_python(e) for e in v.ravel(order="F")]
-    if isinstance(v, np.ndarray) and v.dtype.kind == "U":
-        return "" if v.size == 0 else str(v[0]) if v.size == 1 else list(v)
+        return Cell([to_python(e) for e in v.ravel(order="F")], v.shape)
+    if isinstance(v, np.ndarray) and v.dtype.kind == "U" and v.size <= 1:
+        return "" if v.size == 0 else str(v[0])
     return v
+
+
+def fields(d):
+    for k in d:
+        if not (isinstance(k, str) and k.isidentifier() and k.isascii() and not k.startswith("_") and len(k) <= 63):
+            raise TypeError(f"{k!r} cannot be a MATLAB field name.")
+    return d
 
 
 def to_matlab(v):
     if isinstance(v, dict):
-        return {k: to_matlab(e) for k, e in v.items()}
-    if isinstance(v, (list, tuple)):
-        c = np.empty((1, len(v)), dtype=object)
+        return {k: to_matlab(e) for k, e in fields(v).items()}
+    if isinstance(v, StructArray):
+        c = np.empty(len(v), dtype=[(f, object) for f in v.fields])
         for i, e in enumerate(v):
-            c[0, i] = to_matlab(e)
-        return c
+            for f in v.fields:
+                c[i][f] = to_matlab(e[f])
+        return c.reshape(v.shape, order="F")
+    if isinstance(v, (list, tuple)):
+        shape = getattr(v, "shape", (1, len(v)))
+        c = np.empty(len(v), dtype=object)
+        for i, e in enumerate(v):
+            c[i] = to_matlab(e)
+        return c.reshape(shape if np.prod(shape) == len(v) else (1, len(v)), order="F")
     if isinstance(v, str) or sp.issparse(v):
         return v
+    if isinstance(v, int) and not isinstance(v, bool):
+        if abs(v) > 2**53:
+            raise TypeError(f"{v} does not fit a MATLAB double exactly. Return np.int64 or np.uint64.")
+        v = float(v)
+    if v is None or hasattr(v, "to_numpy"):
+        raise TypeError(f"A {type(v).__name__} has no MATLAB equivalent. Return an array, or a dict of arrays.")
     a = np.asarray(v)
+    if a.dtype.kind == "U" or a.dtype.names is not None:
+        return a
+    if a.dtype == object and a.ndim > 1:
+        c = np.empty(a.shape, dtype=object)
+        for i in np.ndindex(a.shape):
+            c[i] = to_matlab(a[i])
+        return c
+    if a.dtype.str[1:] not in MATLAB_TYPES:
+        raise TypeError(f"MATLAB has no type for {a.dtype}.")
     if a.ndim == 1:
         raise TypeError("A 1-D array has no MATLAB shape. Return a row (1, n) or a column (n, 1).")
     return a.reshape(1, 1) if a.ndim == 0 else a
@@ -97,9 +163,7 @@ def write_raw(items, base):
             out.append(a)
             continue
         part = a.real.dtype
-        name = {"b": "logical", "f": {4: "single", 8: "double"}.get(part.itemsize)}.get(part.kind, part.name)
-        if name is None:
-            raise TypeError(f"MATLAB has no type for {a.dtype}.")
+        name = {"bool": "logical", "float32": "single", "float64": "double"}.get(part.name, part.name)
         with open(f"{base}_{k + 1}.bin", "wb") as f:
             for piece in (a.real, a.imag) if a.dtype.kind == "c" else (a,):
                 np.ascontiguousarray(piece.T).tofile(f)
@@ -109,16 +173,19 @@ def write_raw(items, base):
 
 def load_request(path):
     r = load_mat(path)["r"][0, 0]
-    d = {n: r[n] for n in r.dtype.names}
+    d = {n: to_python(r[n]) for n in r.dtype.names}
     base = str(path).removesuffix(".mat")
-    return {"id": str(d["id"][0]), "nargout": int(d["nargout"].item()),
-            "args": read_raw(to_python(d["args"]) or [], base),
-            "expected": read_raw(to_python(d["expected"]), base.removesuffix("_in") + "_expected") if "expected" in d else None}
+    names = list(d.get("names") or [])
+    args = read_raw(d["args"] or [], base)
+    split = len(args) - len(names)
+    return {"id": d["id"], "nargout": int(d["nargout"].item()), "args": args[:split],
+            "globals": dict(zip(names, args[split:], strict=True)),
+            "expected": read_raw(d["expected"] or [], base.removesuffix("_in") + "_expected") if "expected" in d else None}
 
 
-def save_reply(path, outputs):
+def save_reply(path, outputs, changed=()):
     outputs = write_raw([to_matlab(o) for o in outputs], str(path).removesuffix(".mat"))
     tmp = f"{path}.tmp"
     with open(tmp, "wb") as f:
-        sio.savemat(f, {"out": to_matlab(outputs)}, format="5")
+        sio.savemat(f, {"out": to_matlab(outputs), "changed": to_matlab(list(changed))}, format="5", long_field_names=True)
     os.replace(tmp, path)

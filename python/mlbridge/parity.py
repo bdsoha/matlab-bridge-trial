@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from . import registry
-from .compare import compare
+from .compare import Difference, compare
 from .data_io import load_request
 
 
@@ -15,14 +15,12 @@ def replay(folder: Path):
         tol = registry.tolerance(r["id"])
         t = time.perf_counter()
         try:
-            out = registry.invoke(r["id"], r["args"], r["nargout"])
-            d = [compare(e, g, tol["rtol"], tol["atol_scale"]) for e, g in zip(r["expected"], out, strict=True)]
+            d = [(label, compare(e, o, tol["rtol"], tol["atol_scale"])) for label, e, o in registry.replay(r)]
         except Exception as e:
             rows.append((r["id"], f.name, False, float("inf"), 0, f"{type(e).__name__}: {e}"))
             continue
-        worst = max(range(len(d)), key=lambda i: d[i].ratio)
-        rows.append((r["id"], f.name, all(x.ok for x in d), d[worst].ratio, time.perf_counter() - t,
-                     f"output {worst + 1}, {d[worst].text}"))
+        label, worst = max(d, key=lambda x: x[1].ratio, default=("no outputs", Difference(True, "")))
+        rows.append((r["id"], f.name, all(x.ok for _, x in d), worst.ratio, time.perf_counter() - t, f"{label}, {worst.text}"))
     return rows
 
 

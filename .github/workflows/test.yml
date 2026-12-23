@@ -4,21 +4,33 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: test
+  cancel-in-progress: true
 jobs:
   matlab:
-    name: ${{ matrix.release }} on ${{ matrix.os }}
+    name: ${{ matrix.suites }}, ${{ matrix.release }}, ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        release: [R2021a, latest]
+        release: [R2021a, R2022b, R2023b, R2024b, R2025b, latest]
+        suites: [quick]
+        include:
+          - { os: ubuntu-22.04, release: R2021a, suites: quick }
+          - { os: windows-2022, release: latest, suites: quick }
+          - { os: ubuntu-latest, release: R2021a, suites: heavy }
+          - { os: ubuntu-latest, release: latest, suites: heavy }
+          - { os: windows-latest, release: R2021a, suites: heavy }
+          - { os: windows-latest, release: latest, suites: heavy }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+          cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q tests
         env:
@@ -26,7 +38,8 @@ jobs:
       - uses: matlab-actions/setup-matlab@v3
         with:
           release: ${{ matrix.release }}
-          products: Signal_Processing_Toolbox
+          cache: true
+          products: ${{ matrix.suites == 'heavy' && 'Signal_Processing_Toolbox Parallel_Computing_Toolbox' || '' }}
       - name: Tell MATLAB where Python is
         shell: bash
         run: |
@@ -35,18 +48,28 @@ jobs:
           print("MLB_PYTHON=" + sys.executable)
           print("PYTHONPATH=" + os.path.abspath("python"))
           print("MLB_CONTRACTS=" + os.path.abspath("contracts/tolerances.json"))
-          print("MLB_PORTS=ports.straight,ports.demo")
+          print("MLB_PORTS=ports.straight,ports.demo,ports.numbers,ports.plant")
           print("PYTHONUTF8=1")
           EOF
       - uses: matlab-actions/run-command@v3
-        timeout-minutes: 7
+        timeout-minutes: 12
         with:
-          command: addpath('matlab','trial'); ci_test
+          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''faults'', ''large'', ''straight''' || '''values'', ''numbers'', ''monolith'', ''faults''' }})
       - name: Compare recorded calls
-        if: always()
+        if: always() && matrix.suites == 'heavy'
         shell: bash
         run: sleep 5; python trial/check.py
-      - name: Service logs
-        if: failure()
+      - name: Summary
+        if: always()
         shell: bash
-        run: find out -name 'service_*.log' -o -name problems.log | head -5 | xargs -r tail -n 20
+        run: python trial/summary.py "${{ matrix.suites }}, ${{ matrix.release }}, ${{ matrix.os }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.suites }}-${{ matrix.release }}-${{ matrix.os }}
+          path: |
+            out/results_*.txt
+            out/numbers.txt
+            out/**/service_*.log
+            out/**/problems.log
+          retention-days: 7

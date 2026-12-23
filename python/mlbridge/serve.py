@@ -43,16 +43,18 @@ def watch(pid):
 def handle(base, home):
     r = load_request(base + "_in.mat")
     os.unlink(base + "_in.mat")
-    t = time.perf_counter()
-    out = registry.invoke(r["id"], r["args"], r["nargout"])
     if r["expected"] is None:
-        save_reply(base + "_out.mat", out)
+        out, g = registry.invoke(r["id"], r["args"], r["nargout"], r["globals"])
+        save_reply(base + "_out.mat", [*out, *(g[k] for k in g.changed)], g.changed)
         return "ok"
+    t = time.perf_counter()
+    pairs = registry.replay(r)
+    seconds = time.perf_counter() - t
     tol = registry.tolerance(r["id"])
-    d = [compare(e, g, tol["rtol"], tol["atol_scale"]) for e, g in zip(r["expected"], out, strict=True)]
-    with open(home / "shadow.jsonl", "a") as f:
-        f.write(json.dumps({"id": r["id"], "ok": all(x.ok for x in d), "seconds": time.perf_counter() - t,
-                            "outputs": [x.text for x in d], "ratio": max((x.ratio for x in d), default=0)}) + "\n")
+    d = [(label, compare(e, o, tol["rtol"], tol["atol_scale"])) for label, e, o in pairs]
+    with open(home / "shadow.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": r["id"], "ok": all(x.ok for _, x in d), "seconds": seconds,
+                            "outputs": {label: x.text for label, x in d}, "ratio": max((x.ratio for _, x in d), default=0)}) + "\n")
     return "ok"
 
 
@@ -77,6 +79,8 @@ def main():
             if not hmac.compare_digest(q.get("token", "").encode(), token.encode()):
                 self.send_error(403)
                 return
+            if "stop" in q:
+                os._exit(0)
             try:
                 with one_at_a_time:
                     text = handle(q["call"], a.home)

@@ -19,10 +19,9 @@ own_moves, port_moves = defaultdict(list), defaultdict(list)
 for f in sorted(Path("out/rec").glob("*/recordings/*/*.mat")):
     case, name = f.parts[2], f.parts[4].split(".")[1]
     r = load_request(f)
-    out = registry.invoke(r["id"], r["args"], r["nargout"])
     noise = Path(f"out/noise_{case}_{name}_{f.name}")
     p = load_mat(noise)["p"] if noise.exists() else None
-    for i, (e, g) in enumerate(zip(r["expected"], out, strict=True)):
+    for i, (_, e, g) in enumerate(registry.replay(r)):
         key = f"{name} output {i + 1}"
         if e.shape != g.shape:
             print("shape differs", key, e.shape, g.shape)
