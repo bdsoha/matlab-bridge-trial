@@ -38,18 +38,12 @@ jobs:
           print("MLB_PORTS=ports.straight")
           print("PYTHONUTF8=1")
           EOF
-      - name: Probe the connection
-        uses: matlab-actions/run-command@v3
-        timeout-minutes: 3
-        with:
-          command: addpath('trial'); mkdir('out'); if ispc, system('start "" /b python trial/probe_server.py out/ports.txt > out/probe.log 2>&1'); else, system('python trial/probe_server.py out/ports.txt > out/probe.log 2>&1 &'); end; pause(5); probe
       - uses: matlab-actions/run-command@v3
-        if: false
         timeout-minutes: 8
         with:
           command: addpath('matlab','trial'); ci_test
       - name: Compare recorded calls
-        if: false
+        if: always()
         shell: bash
         run: sleep 5; python trial/check.py
       - name: Service logs

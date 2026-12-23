@@ -25,7 +25,7 @@ request = [base '_in.mat'];
 reply = [base '_out.mat'];
 save('-v6', request, 'r');
 try
-    msg = urlread(s.url, 'post', {'token', s.token, 'request', request, 'reply', reply});
+    msg = urlread(s.url, 'get', {'token', s.token, 'request', request, 'reply', reply});
 catch e
     s.url = '';
     mlb.state(s);

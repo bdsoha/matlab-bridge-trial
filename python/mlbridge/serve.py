@@ -9,7 +9,7 @@ import time
 import traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from . import registry
 from .compare import compare
@@ -68,9 +68,9 @@ def main():
     class Handler(BaseHTTPRequestHandler):
         wbufsize = -1
 
-        def do_POST(self):
-            body = self.rfile.read(int(self.headers["Content-Length"])).decode()
-            q = {k: v[0] for k, v in parse_qs(body).items()}
+        def do_GET(self):
+            """GET, because MATLAB waits a second for permission before sending a POST body."""
+            q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
             if not hmac.compare_digest(q.get("token", ""), token):
                 self.send_error(403)
                 return
