@@ -123,6 +123,15 @@ evalin('base', 'sim_script'); a = evalin('base', 'result');
 evalin('base', 'sim_script'); b = evalin('base', 'result');
 check('the huge script runs twice with the same results', same_bits(a, b) && all(isfinite(a.final)), ...
     sprintf('%d lines, %d results', lines, numel(fieldnames(a))));
+made = dir(fullfile(code, 'sim_script_cut_s*.m'));
+if ~isempty(made)
+    evalin('base', 'sim_script_cut'); c = evalin('base', 'result');
+    check('the huge script gives the same results with sections cut into functions', same_bits(a, c), sprintf('%d sections are functions now', numel(made)));
+    mlb.mode(regexprep({made.name}, '\.m$', ''), 'record');
+    evalin('base', 'sim_script_cut'); c = evalin('base', 'result');
+    kept = dir(fullfile(home, 'recordings', 'sim_script_cut_s*'));
+    check('the cut sections can be recorded', same_bits(a, c) && ~isempty(kept), sprintf('%d recordings', numel(kept)));
+end
 end
 
 function bad = differ(a, b, names, tol)

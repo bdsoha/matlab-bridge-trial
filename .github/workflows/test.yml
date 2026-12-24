@@ -57,6 +57,8 @@ jobs:
           EOF
       - name: Generate the made-up legacy program
         run: python trial/sim/generate.py out/sim_code --functions ${{ matrix.suites == 'heavy' && 5000 || 300 }} --sections ${{ matrix.suites == 'heavy' && 400 || 40 }}
+      - name: Cut the sections of its huge script into functions
+        run: python -m mlbridge.extract out/sim_code/sim_script.m sim_script_cut --sections
       - uses: matlab-actions/run-command@v3
         timeout-minutes: 15
         with:
