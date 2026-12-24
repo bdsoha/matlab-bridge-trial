@@ -16,7 +16,6 @@ check('the program runs twice with the same results', isempty(differ(r0, r, all_
 
 same = same_bits(NaN, r0.(units{find(strcmp(m{7}, 'nan_in_sort_and_max'), 1)}){1}(end));
 check('note: sort keeps the bits of a NaN', true, sprintf('%d', same));
-profiled(fullfile(out, 'profile.txt'), 'nothing listed');
 
 lists = cell(size(ids));
 for k = 1:numel(ids)
@@ -42,10 +41,10 @@ t = tic; for k = 1:n, q = takes(every{k}); end, ms(4) = toc(t); %#ok<NASGU>
 t = tic; for k = 1:n, q = takes(every{k}); end, ms(5) = toc(t); %#ok<NASGU>
 t = tic; for k = 1:n, q = takes(cells(k)); end, ms(6) = toc(t); %#ok<NASGU>
 t = tic; for k = 1:n, q = inspects(every{k}); end, ms(7) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = mlb.id(every{k}); end, ms(8) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.id(cells{k}); end, ms(8) = toc(t); %#ok<NASGU>
 t = tic; for k = 1:n, q = mlb.state(); end, ms(9) = toc(t); %#ok<NASGU>
 check('cost in ms of passing a value to a small function', true, sprintf(['%d handles: a number %.4f, a name %.4f, one handle %.4f, ' ...
-    'each handle %.4f, again %.4f, each handle in a cell %.4f, func2str inside %.4f, mlb.id %.4f, mlb.state %.4f'], n, ms / n * 1000));
+    'each handle %.4f, again %.4f, each handle in a cell %.4f, func2str inside %.4f, mlb.id on a cell %.4f, mlb.state %.4f'], n, ms / n * 1000));
 n = numel(hs);
 ms = zeros(1, 5);
 t = tic; for k = 1:n, q = hs{k}(); end, ms(1) = toc(t); %#ok<NASGU>
@@ -55,7 +54,6 @@ t = tic; for k = 1:n, q = mlb.run(hs{k}); end, ms(4) = toc(t); %#ok<NASGU>
 t = tic; for k = 1:n, q = mlb.run(hs{1}); end, ms(5) = toc(t); %#ok<NASGU>
 check('cost in ms of calling through a handle', true, sprintf(['%d handles: directly %.4f, inside a function %.4f, with feval %.4f, ' ...
     'mlb.run %.4f, mlb.run on one handle %.4f'], n, ms / n * 1000));
-profiled(fullfile(out, 'profile.txt'), 'every function listed, all in MATLAB');
 mlb.mode(ids(moves), 'record');
 t = tic; r = sim_run();
 check('same results: record', isempty(differ(r0, r, all_units, 0)), sprintf('%.2f s', toc(t)));
@@ -155,39 +153,6 @@ if ~isempty(list)
     text = sprintf('| %s ', list{1:min(end, 6)});
     text = text(1:min(end, 900));
 end
-end
-
-function profiled(file, label)
-profile clear
-profile on
-sim_run();
-profile off
-p = profile('info');
-t = p.FunctionTable;
-self = zeros(1, numel(t));
-for k = 1:numel(t)
-    self(k) = t(k).TotalTime;
-    if ~isempty(t(k).Children)
-        self(k) = self(k) - sum([t(k).Children.TotalTime]);
-    end
-end
-[~, order] = sort(self, 'descend');
-f = fopen(file, 'a');
-fprintf(f, '=== %s: %s, %d functions seen, %.2f s in all\n', label, version, numel(t), sum(self));
-for k = order(1:min(end, 30))
-    fprintf(f, '%8.3f s self %8.3f s total %7d calls  %s\n', self(k), t(k).TotalTime, t(k).NumCalls, t(k).FunctionName);
-end
-for k = 1:numel(t)
-    if isempty(strfind(t(k).CompleteName, '+mlb')) || isempty(t(k).ExecutedLines) %#ok<STREMP>
-        continue
-    end
-    fprintf(f, '--- lines of %s\n', t(k).FunctionName);
-    lines = t(k).ExecutedLines;
-    for i = 1:size(lines, 1)
-        fprintf(f, '  line %3d %7d calls %8.3f s\n', lines(i, 1), lines(i, 2), lines(i, 3));
-    end
-end
-fclose(f);
 end
 
 function y = takes(f) %#ok<INUSD>

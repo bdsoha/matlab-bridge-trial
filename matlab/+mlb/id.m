@@ -1,5 +1,8 @@
 function id = id(f)
 %ID Name a function by file and function, because files reuse inner names.
+if iscell(f)
+    f = f{1};
+end
 if ischar(f)
     id = f;
     return

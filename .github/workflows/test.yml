@@ -72,7 +72,6 @@ jobs:
           path: |
             out/results_*.txt
             out/numbers.txt
-            out/profile.txt
             out/**/service_*.log
             out/**/problems.log
             out/sim/shadow.jsonl
