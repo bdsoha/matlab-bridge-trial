@@ -26,6 +26,10 @@ class Pattern:
     flag: str = ""
     once: bool = False
     catches: bool = False
+    needs_end: bool = False
+    before: tuple = ()
+    after: tuple = ()
+    own_file: str = ""
 
 
 def add(name, matlab, python="", **more):
@@ -718,6 +722,96 @@ add("chain", """
     def $F$(x):
         return $PREV$ + $K$""")
 
+add("nested_shared", """
+    function [total, count] = $F$(x)
+    total = $K$;
+    count = 0;
+    for i = 1:numel(x)
+        $F$_add(x(i));
+    end
+        function $F$_add(v)
+            total = total + v;
+            count = count + 1;
+        end
+    end""", """
+    def $F$(x):
+        total, count = float($K$), 0.0
+        for v in x.ravel():
+            total += v
+            count += 1
+        return total, count""", calls=((("x",), 2),), flag="nested", needs_end=True)
+
+add("evalin_caller", """
+    function y = $F$()
+    v = evalin('caller', 'in.x');
+    y = sum(v) + numel(v) * $K$;
+    end""", calls=(((), 1),), outcome="direct", flag="caller")
+
+add("assignin_caller", """
+    function y = $F$(x)
+    assignin('caller', 'sim_note_$F$', x * $K$);
+    y = sum(x) + $K$;
+    end""", outcome="direct", flag="caller", after=("o = [o {sim_note_$F$}];",))
+
+add("inputname_label", """
+    function [label, y] = $F$(v)
+    label = inputname(1);
+    y = sum(v) + $K$;
+    end""", calls=((("=signal",), 2),), outcome="direct", flag="caller", before=("signal = in.x;",))
+
+add("dbstack_caller", """
+    function [name, y] = $F$(x)
+    s = dbstack;
+    name = s(2).name;
+    y = sum(x) * $K$;
+    end""", calls=((("x",), 2),), outcome="direct", flag="caller")
+
+add("appdata_state", """
+    function y = $F$(cmd)
+    if ~isappdata(0, 'sim_$F$') || ischar(cmd)
+        setappdata(0, 'sim_$F$', 0);
+    end
+    if ~ischar(cmd)
+        setappdata(0, 'sim_$F$', getappdata(0, 'sim_$F$') + 1);
+    end
+    y = getappdata(0, 'sim_$F$') + $K$;
+    end""", calls=((("word",), 1), (("n",), 1), (("n",), 1)), outcome="stays", flag="gui_state")
+
+add("path_change", """
+    function y = $F$(x)
+    old = cd(tempdir);
+    y = x * $K$;
+    cd(old);
+    addpath(tempdir);
+    rmpath(tempdir);
+    end""", outcome="stays", flag="path")
+
+add("histc_counts", """
+    function n = $F$(x)
+    edges = [-1 0 0.5 (1 + 0.5 * mod($K$, 3))];
+    n = histc(x, edges);
+    end""", """
+    def $F$(x):
+        return ml.histc(x, [-1.0, 0.0, 0.5, 1 + 0.5 * ($K$ % 3)])""")
+
+add("interp1_linear", """
+    function y = $F$(xi)
+    xs = [-1 -0.5 0.25 1];
+    ys = [$K$ 2 -1 0.5];
+    y = interp1(xs, ys, xi);
+    end""", """
+    def $F$(xi):
+        return np.interp(xi, [-1.0, -0.5, 0.25, 1.0], [$K$, 2.0, -1.0, 0.5], left=np.nan, right=np.nan)""", exact=False)
+
+add("old_encoding_source", """
+    function [y, n, codes] = sim_old_text(x)
+    % libell\u00e9, mod\u00e8le, f\u00fcr
+    label = 'caf\u00e9 cr\u00e8me f\u00fcr';
+    y = sum(x) + 1;
+    n = numel(label);
+    codes = double(label);
+    end""", calls=((("x",), 3),), outcome="stays", flag="encoding", once=True, own_file="sim_old_text")
+
 MATLAB_INPUTS = """
     in.x = [-3; -2; -1; 0; 1; 2; 3; 4] * 0.5;
     in.xa = abs(in.x);
@@ -879,16 +973,29 @@ def block(text):
     return textwrap.dedent(text).strip() + "\n"
 
 
-def call_lines(unit, function, pattern):
-    lines = ["o = {};"]
+def call_lines(unit, function, pattern, handle=None):
+    lines = [*(fill(line, F=function) for line in pattern.before), "o = {};"]
     for args, nout in pattern.calls:
-        call = f"t = cell(1, {nout}); [t{{:}}] = mlb.run(@{function}{''.join(', in.' + a for a in args)});"
-        if not args:
-            call = f"t = cell(1, {nout}); [t{{:}}] = mlb.run(@{function});"
+        values = [a[1:] if a.startswith("=") else f"in.{a}" for a in args]
+        if pattern.outcome == "direct" and not handle:
+            target = f"{function}({', '.join(values)})"
+        else:
+            target = f"mlb.run({', '.join([handle or '@' + function, *values])})"
+        call = f"t = cell(1, {nout}); [t{{:}}] = {target};"
         if pattern.catches:
             call = f"try\n    {call}\ncatch err\n    t = {{err.identifier}};\nend"
         lines += [call, "o = [o t];"]
+    lines += [fill(line, F=function) for line in pattern.after]
     return "\n".join(lines + [f"r.{unit} = o;"])
+
+
+def wrapped_lines(direct):
+    text = ("function r = sim_wrapped(in)\n%SIM_WRAPPED Call through mlb.run the functions that must be called directly.\n"
+            "h = sim_lib('direct');\nr = struct();\n")
+    for name, (function, pattern) in direct.items():
+        body = textwrap.indent(call_lines(name, function, pattern, handle=f"h.{name}"), "    ")
+        text += f"try\n{body}\ncatch err\n    r.{name} = {{err.identifier}};\nend\n"
+    return text + "end\n"
 
 
 def generate(out, functions=300, sections=40):
@@ -901,16 +1008,19 @@ def generate(out, functions=300, sections=40):
     last_chain = dict.fromkeys(files)
     ports, manifest, calls = [PORTS_HEAD], [], []
     used = set()
+    direct = {}
     k = position = 0
     while k < functions:
         pattern = PATTERNS[position % len(PATTERNS)]
         position += 1
-        if pattern.once and pattern.name in used:
+        file = files[next(i for i, s in enumerate(share) if k + 1 <= functions * s)]
+        if pattern.once and pattern.name in used or pattern.needs_end and file == "sim_part3":
             continue
         used.add(pattern.name)
         k += 1
-        file = files[next(i for i, s in enumerate(share) if k <= functions * s)]
-        function = unit = f"u{k:04d}_{pattern.name}"
+        if pattern.own_file:
+            file = "sim_lib"
+        function = unit = pattern.own_file or f"u{k:04d}_{pattern.name}"
         values = {"F": function, "K": 1 + k % 7}
         matlab, python = pattern.matlab, pattern.python
         if pattern.name == "chain":
@@ -921,9 +1031,14 @@ def generate(out, functions=300, sections=40):
         matlab = fill(matlab, **values)
         if file == "sim_part3":
             matlab = matlab.rsplit("\n", 1)[0]
-        bodies[file].append(matlab)
+        if pattern.own_file:
+            (out / f"{pattern.own_file}.m").write_bytes((matlab + "\n").encode("cp1252"))
+        else:
+            bodies[file].append(matlab)
         callers[file].append(call_lines(unit, function, pattern))
-        name = f"{file}/{function}"
+        name = pattern.own_file or f"{file}/{function}"
+        if pattern.outcome == "direct" and file == "sim_lib":
+            direct.setdefault(pattern.name, (function, pattern))
         if python:
             ports.append(f'@export("{name}")\n{fill(python, **values)}\n')
         manifest.append("\t".join([unit, name, pattern.outcome, str(int(pattern.exact)), ",".join(pattern.globals) or "-",
@@ -942,9 +1057,13 @@ def generate(out, functions=300, sections=40):
             mine = [(n.split("/")[1], q) for n, q in calls if n.startswith("sim_lib/")]
             few = ", ".join("@" + n for n, q in mine if q.name == "no_inputs")
             every = ", ...\n        ".join("@" + n for n, q in mine)
+            handles = ", ".join(f"'{n}', @{f}" for n, (f, _) in direct.items())
+            head += f"if nargin == 1 && ischar(r) && strcmp(r, 'direct')\n    r = struct({handles});\n    return\nend\n"
             head += f"if nargin == 0\n    r = {{{few}}};\n    return\nend\nif nargin == 1\n    r = {{{every}}};\n    return\nend\n"
         end = "" if file == "sim_part3" else "end\n"
         (out / f"{file}.m").write_text(head + "\n".join(callers[file]) + "\n" + end + "\n" + "\n\n".join(bodies[file]) + "\n")
+    (out / "sim_wrapped.m").write_text(wrapped_lines(direct))
+    (out / "sim_direct.txt").write_text("".join(f"{n}\t{f}\n" for n, (f, _) in direct.items()))
     (out / "sim_inputs.m").write_text("function in = sim_inputs()\n%SIM_INPUTS The same inputs for every run.\n"
                                       + block(MATLAB_INPUTS) + "end\n")
     (out / "sim_run.m").write_text(
@@ -970,7 +1089,7 @@ def main():
     p.add_argument("--sections", type=int, default=40)
     a = p.parse_args()
     calls = generate(a.out, a.functions, a.sections)
-    lines = sum(len(f.read_text().splitlines()) for f in Path(a.out).glob("*.m"))
+    lines = sum(len(f.read_bytes().splitlines()) for f in Path(a.out).glob("*.m"))
     print(f"{len(calls)} functions from {len(PATTERNS)} patterns, {a.sections} script sections, {lines} lines of MATLAB in {a.out}")
 
 

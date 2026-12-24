@@ -11,6 +11,23 @@ moves = strcmp(m{3}, 'moves'); back = strcmp(m{3}, 'falls back');
 all_units = [units; {'globals'}];
 t = tic; r0 = sim_run(); first = toc(t);
 t = tic; r = sim_run(); plain = toc(t);
+fingerprints(fullfile(out, 'fingerprint_sim_inputs.txt'), sim_inputs());
+fingerprints(fullfile(out, 'fingerprint_sim.txt'), r0);
+w = sim_wrapped(sim_inputs());
+fid = fopen(fullfile(code, 'sim_direct.txt'));
+d = textscan(fid, '%s %s', 'Delimiter', '\t');
+fclose(fid);
+note = '';
+for k = 1:numel(d{1})
+    got = w.(d{1}{k});
+    word = 'same result';
+    if ~same_bits(r0.(d{2}{k}), got)
+        word = 'another result';
+        if numel(got) == 1 && ischar(got{1}), word = ['error ' got{1}]; end
+    end
+    note = [note sprintf('%s: %s; ', d{1}{k}, word)]; %#ok<AGROW>
+end
+check('known fault: wrapping a function that looks at its caller changes it', numel(d{1}) == 4 && isempty(strfind(note, 'same result')), note); %#ok<STREMP>
 check('the program runs twice with the same results', isempty(differ(r0, r, all_units, 0)), ...
     sprintf('%d functions; first run %.2f s, second %.2f s', numel(units), first, plain));
 

@@ -19,6 +19,15 @@ def hanning(n):
     return 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(1, n + 1) / (n + 1))
 
 
+def histc(x, edges):
+    """MATLAB histc for vectors only: the last bin counts values equal to the last edge, and the counts are oriented as x."""
+    x, edges = np.asarray(x, float), np.asarray(edges, float).ravel()
+    values = x.ravel()
+    inside = values[(values >= edges[0]) & (values <= edges[-1])]
+    counts = np.bincount(np.searchsorted(edges, inside, side="right") - 1, minlength=edges.size).astype(float)
+    return counts.reshape(1, -1) if x.shape[0] == 1 else counts.reshape(-1, 1)
+
+
 def fftfilt(b, x):
     """FIR filter along the last axis, computed directly: one long FFT spreads round-off from large values to small ones."""
     return lfilter(b, [1.0], x, axis=-1)
