@@ -62,12 +62,24 @@ expect_error('a folder that cannot be written', 'MLB_HOME', @() mlb.mode('demo/x
 mlb.reset(); fresh(home);
 
 if exist('parpool', 'file') && license('test', 'Distrib_Computing_Toolbox')
-    pool = parpool(2);
-    x = zeros(1, 40);
-    parfor i = 1:40
-        q = mlb.call('demo/echo', 1, {i}); x(i) = q{1};
+    started = false;
+    try
+        pool = parpool(2);
+        started = true;
+    catch e
+        why = e.message;
+        for k = 1:numel(e.cause)
+            why = [why ' | ' e.cause{k}.message]; %#ok<AGROW>
+        end
+        check('parfor: the pool starts', false, why);
     end
-    check('parfor with two workers', isequal(x, 1:40));
-    delete(pool);
+    if started
+        x = zeros(1, 40);
+        parfor i = 1:40
+            q = mlb.call('demo/echo', 1, {i}); x(i) = q{1};
+        end
+        check('parfor with two workers', isequal(x, 1:40));
+        delete(pool);
+    end
 end
 end

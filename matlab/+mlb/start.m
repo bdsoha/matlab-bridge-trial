@@ -1,5 +1,6 @@
 function s = start(s)
 %START Start the Python service for this session.
+%   A folder name outside ASCII is not passed on the command line, which damages it on Windows.
 if ~exist(s.home, 'dir')
     [made, why] = mkdir(s.home);
     if ~made
@@ -17,13 +18,22 @@ end
 if bad
     error('mlb:start', 'Cannot run Python. Check MLB_PYTHON (%s).\n%s', python, text);
 end
-args = sprintf('-m mlbridge.serve --home "%s" --info "%s" --parent %d', s.home, info, pid);
 logfile = fullfile(s.home, ['service_' s.session '.log']);
-if ispc
-    system(sprintf('start "" /b "%s" %s > "%s" 2>&1', python, args, logfile));
+if all(s.home < 128)
+    args = sprintf('-m mlbridge.serve --home "%s" --info "%s" --parent %d', s.home, info, pid);
+    target = ['"' logfile '"'];
 else
-    system(sprintf('env -u LD_LIBRARY_PATH "%s" %s > "%s" 2>&1 &', python, args, logfile));
+    args = sprintf('-m mlbridge.serve --home . --info service_%s.txt --parent %d', s.session, pid);
+    target = ['service_' s.session '.log'];
+    old = cd(s.home);
+    back = onCleanup(@() cd(old));
 end
+if ispc
+    system(sprintf('start "" /b "%s" %s > %s 2>&1', python, args, target));
+else
+    system(sprintf('env -u LD_LIBRARY_PATH "%s" %s > %s 2>&1 &', python, args, target));
+end
+clear back
 for i = 1:300
     if exist(info, 'file')
         break

@@ -19,8 +19,13 @@ try
     r.names = names;
     r.args = [in, before];
     r.expected = [out, mlb.getglobal(names)];
-    for i = 1:numel(r.args), mlb.check(r.args{i}, sprintf('Input %d', i)); end
-    for i = 1:numel(r.expected), mlb.check(r.expected{i}, sprintf('Output %d', i)); end
+    high = false;
+    for i = 1:numel(r.args), high = mlb.check(r.args{i}, sprintf('Input %d', i)) || high; end
+    for i = 1:numel(r.expected), high = mlb.check(r.expected{i}, sprintf('Output %d', i)) || high; end
+    if high
+        r.args = mlb.encode(r.args);
+        r.expected = mlb.encode(r.expected);
+    end
     w = whos('r');
     if w.bytes > 1.9e9
         error('mlb:size', 'Call %d is larger than 1.9 GB and was not recorded.', c);

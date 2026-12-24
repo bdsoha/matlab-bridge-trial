@@ -25,7 +25,7 @@ for k = 1:numel(names)
     end
 end
 fclose(f);
-missing = setdiff(fieldnames(r), names);
+missing = setdiff(fieldnames(r), regexprep(names, '_naive$', ''));
 check('every calculation has a NumPy version', isempty(missing), sprintf('%s ', missing{:}));
 end
 
@@ -72,6 +72,7 @@ r.rem = rem([-7 7 -7 5.5 5 -1], [3 -3 -3 0 Inf Inf]);
 r.max_nan = max(d.v); r.sort_nan = sort(d.v); [~, r.sort_ties] = sort([1 2 1 2 1], 'descend');
 r.std_single = std(5); r.sum_empty = sum([]); r.mean_empty = mean([]); r.max_empty = max([]);
 r.sqrt_negative = sqrt([-1 4]); r.log_negative = log([-1 1]); r.root_negative = (-8) ^ (1/3); r.zero_powers = [0^0 Inf^0 NaN^0];
+r.nan_powers = [1^NaN NaN^1];
 r.int_round = int32([2.5 3.5 -2.5 0.49]); r.int_limits = int32([3e9 -3e9 NaN Inf]); r.int_add = int8(100) + int8(100);
 r.int_divide = int32([7 -7 1 5]) / int32(2); r.uint_subtract = uint8(3) - uint8(5); r.int_scale = int32(10) * 2.65;
 r.int_sum = sum(int8([100 100])); r.single_double = single(1) / 3 * 0.1; r.int_from_large = int64(2^53) + int64(1);

@@ -28,7 +28,14 @@ set_all(names(1:4), 'python');
 [y, i, g] = go();
 check('same results: four functions in Python', same_bits({y0, i0, g0}, {y, i, g}));
 mlb.mode('plant_step/area_under', 'python');
-expect_error('a function handle input is refused by name', 'Input 1 of plant_step/area_under is a function_handle', @go);
+before = numel(fileread(fullfile(home, 'problems.log')));
+lastwarn('');
+[y, i, g] = go();
+[~, wid] = lastwarn;
+log = fileread(fullfile(home, 'problems.log'));
+check('a function handle input falls back to MATLAB with the same results', same_bits({y0, i0, g0}, {y, i, g}));
+check('the fallback is noted by name', ~isempty(strfind(log(before+1:end), 'Input 1 of plant_step/area_under is a function_handle'))); %#ok<STREMP>
+check('the fallback warns', strcmp(wid, 'mlb:fallback'), wid);
 set_all(names, 'matlab');
 [y, i, g] = go();
 check('switched back to MATLAB', same_bits({y0, i0, g0}, {y, i, g}));

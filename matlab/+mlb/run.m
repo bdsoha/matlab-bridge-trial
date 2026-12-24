@@ -22,7 +22,22 @@ switch s.modes{k}
             mlb.problem(id, e.message);
         end
     case 'python'
-        [out, changed] = mlb.call(id, nargout, [varargin, mlb.getglobal(g)], g);
+        try
+            [out, changed] = mlb.call(id, nargout, [varargin, mlb.getglobal(g)], g);
+        catch e
+            if ~strcmp(e.identifier, 'mlb:type')
+                rethrow(e);
+            end
+            [varargout{:}] = f(varargin{:});
+            mlb.problem(id, e.message);
+            s = mlb.state();
+            if ~any(strcmp(id, s.warned))
+                s.warned{end+1} = id;
+                mlb.state(s);
+                warning('mlb:fallback', '%s ran in MATLAB, not in Python: %s', id, e.message);
+            end
+            return
+        end
         n = numel(out) - numel(changed);
         mlb.setglobal(changed, out(n+1:end));
         varargout = out(1:n);

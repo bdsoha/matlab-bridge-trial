@@ -62,3 +62,32 @@ def sort_descending(x, axis=-1):
     x = np.asarray(x, float)
     order = np.argsort(np.where(np.isnan(x), -np.inf, -x), axis=axis, kind="stable")
     return np.take_along_axis(x, order, axis=axis), order
+
+
+def power(a, b):
+    """MATLAB a .^ b: NaN in either input gives NaN."""
+    a, b = np.asarray(a), np.asarray(b)
+    out = np.power(a, b)
+    bad = np.isnan(a) | np.isnan(b)
+    return np.where(bad, np.nan, out) if bad.any() else out
+
+
+def sum(x, axis=None):
+    """MATLAB sum: along the first dimension that is not 1, and integers add up as double."""
+    x = np.asarray(x)
+    if x.dtype.kind in "iub":
+        x = x.astype(float)
+    if axis is None:
+        if x.shape == (0, 0):
+            return np.zeros((1, 1), x.dtype)
+        axis = next((i for i, n in enumerate(x.shape) if n != 1), 0)
+    return np.sum(x, axis=axis, dtype=x.dtype, keepdims=True)
+
+
+def norm(x):
+    """MATLAB norm of a vector: scaled, so that huge values do not overflow."""
+    x = np.abs(np.asarray(x) + 0.0).ravel()
+    scale = x.max(initial=0)
+    if scale == 0 or not np.isfinite(scale):
+        return scale
+    return scale * np.sqrt(np.sum((x / scale) ** 2))

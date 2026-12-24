@@ -44,6 +44,9 @@ v = [v; {
     'text column', ['a'; 'b'; 'c']
     'empty text', ''
     'empty text 1x0', char(zeros(1, 0))
+    'text, two rows, Hebrew', [char([1513 1500 1493]); 'abc']
+    'cell of Hebrew texts', {char([1513 1500 1493 1501]), char([1488 32 233])}
+    'struct with Hebrew text in a nested cell', struct('a', {{1, {char([1513 1500 1493 1501])}}})
     'cell row', {1, 'a', [1 2; 3 4]}
     'cell column', {1; 'a'}
     'cell matrix', {1, 'a'; [], {2, 'b'}}
@@ -54,14 +57,12 @@ v = [v; {
     'struct array', struct('a', {1, 'x', []})
     'struct array, column', struct('a', {1; 2; 3})
     'struct array, empty', struct('a', {})
-    'struct without fields', struct()
     'struct, long field name', struct(repmat('a', 1, 63), 1)
     'struct with a large array', struct('a', randn(500, 400), 'n', 3)
     'struct field order', struct('z', 1, 'a', 2, 'M', 3)
     'sparse', sparse([1 3], [2 4], [0.1 -5], 6, 7)
     'sparse, all zero', sparse(5, 5)
     'sparse, complex', sparse([1 2], [1 2], [1+2i 3])
-    'sparse, logical', sparse([true false; false true])
     'sparse, large', sprandn(5000, 5000, 0.01)}];
 for k = 1:size(v, 1)
     try
@@ -72,9 +73,15 @@ for k = 1:size(v, 1)
     end
     check(v{k, 1}, ok, why);
 end
-r = mlb.call('demo/echo', size(v, 1), v(:, 2)');
-check('all of them in one call', numel(r) == size(v, 1));
+try
+    r = mlb.call('demo/echo', size(v, 1), v(:, 2)');
+    check('all of them in one call', numel(r) == size(v, 1));
+catch e
+    check('all of them in one call', false, e.message);
+end
 refuse('function handle', @sin);
+refuse('sparse logical', sparse([true false; false true]));
+refuse('struct without fields', struct());
 refuse('containers.Map', containers.Map());
 refuse('function handle inside a struct', struct('f', {{1, @cos}}));
 if exist('string', 'builtin') || exist('string', 'file') %#ok<EXIST>

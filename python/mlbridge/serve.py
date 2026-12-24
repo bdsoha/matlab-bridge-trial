@@ -64,6 +64,7 @@ def main():
     p.add_argument("--info", type=Path, required=True)
     p.add_argument("--parent", type=int, default=0)
     a = p.parse_args()
+    a.home, a.info = a.home.resolve(), a.info.resolve()
     registry.load_ports()
     token = secrets.token_hex(16)
     one_at_a_time = threading.Lock()

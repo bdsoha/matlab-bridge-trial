@@ -5,12 +5,16 @@ function [out, changed] = call(id, n, in, names, expected)
 if nargin < 4
     names = {};
 end
+high = false;
 for k = 1:numel(in)
     where = sprintf('Input %d of %s', k, id);
     if k > numel(in) - numel(names)
         where = sprintf('Global %s, used by %s,', names{k - numel(in) + numel(names)}, id);
     end
-    mlb.check(in{k}, where);
+    high = mlb.check(in{k}, where) || high;
+end
+if high
+    in = mlb.encode(in);
 end
 s = mlb.state();
 if isempty(s.url)
@@ -32,7 +36,7 @@ r = struct('id', id, 'nargout', n);
 r.names = names;
 [r.args, big] = mlb.pack(in, [base '_in']);
 if nargin > 4
-    [r.expected, more] = mlb.pack(expected, [base '_expected']);
+    [r.expected, more] = mlb.pack(mlb.encode(expected), [base '_expected']);
     big = big || more;
 end
 w = whos('r');
@@ -67,4 +71,7 @@ v = load(reply);
 delete(reply);
 out = mlb.unpack(v.out(:)', [base '_out']);
 changed = v.changed(:)';
+if isfield(v, 'text') && any(v.text(:))
+    out = mlb.decode(out);
+end
 end

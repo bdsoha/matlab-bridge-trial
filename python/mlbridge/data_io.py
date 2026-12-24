@@ -28,6 +28,43 @@ class StructArray(Cell):
         self.fields = tuple(fields) or tuple(self[0]) if self else tuple(fields)
 
 
+class Text(str):
+    """Empty MATLAB text that is not 0x0; this remembers its shape."""
+
+    def __new__(cls, shape):
+        text = super().__new__(cls)
+        text.shape = shape
+        return text
+
+
+_marked = False
+
+
+def marker(units):
+    """Text as UTF-16 codes, which MATLAB turns back into char."""
+    global _marked
+    _marked = True
+    return {"mlb_text": units}
+
+
+def to_codes(strings, shape):
+    rows = [np.frombuffer(s.encode("utf-16-le", "surrogatepass"), "<u2") for s in strings]
+    width = max(map(len, rows), default=0)
+    units = np.full((len(rows), width), ord(" "), "u2")
+    for i, row in enumerate(rows):
+        units[i, :len(row)] = row
+    return units.reshape(*shape, width)
+
+
+def from_codes(units):
+    if units.size == 0:
+        return "" if units.shape == (0, 0) else Text(units.shape)
+    strings = [row.astype("<u2").tobytes().decode("utf-16-le", "surrogatepass") for row in units.reshape(-1, units.shape[-1])]
+    if units.ndim == 2 and len(strings) == 1:
+        return strings[0]
+    return np.array(strings).reshape(units.shape[:-1])
+
+
 class Globals(dict):
     """MATLAB globals a function may read. Assign a new value to change one in MATLAB."""
 
@@ -47,6 +84,10 @@ class Globals(dict):
 
 
 def to_python(v):
+    if isinstance(v, dict) and v.keys() == {"mlb_text"}:
+        return from_codes(v["mlb_text"])
+    if isinstance(v, np.ndarray) and v.dtype.names == ("mlb_text",) and v.size == 1:
+        return from_codes(v.item()[0])
     if isinstance(v, np.ndarray) and v.dtype.names is not None:
         items = [{n: to_python(e[n]) for n in v.dtype.names} for e in v.ravel(order="F")]
         return items[0] if v.size == 1 else StructArray(items, v.shape, v.dtype.names)
@@ -79,7 +120,11 @@ def to_matlab(v):
         for i, e in enumerate(v):
             c[i] = to_matlab(e)
         return c.reshape(shape if np.prod(shape) == len(v) else (1, len(v)), order="F")
-    if isinstance(v, str) or sp.issparse(v):
+    if isinstance(v, Text):
+        return marker(np.zeros(v.shape, "u2"))
+    if isinstance(v, str):
+        return v if v.isascii() else marker(to_codes([v], (1,)))
+    if sp.issparse(v):
         return v
     if isinstance(v, int) and not isinstance(v, bool):
         if abs(v) > 2**53:
@@ -88,6 +133,8 @@ def to_matlab(v):
     if v is None or hasattr(v, "to_numpy"):
         raise TypeError(f"A {type(v).__name__} has no MATLAB equivalent. Return an array, or a dict of arrays.")
     a = np.asarray(v)
+    if a.dtype.kind == "U" and not all(s.isascii() for s in a.ravel().tolist()):
+        return marker(to_codes(a.ravel().tolist(), a.shape or (1,)))
     if a.dtype.kind == "U" or a.dtype.names is not None:
         return a
     if a.dtype == object and a.ndim > 1:
@@ -184,8 +231,11 @@ def load_request(path):
 
 
 def save_reply(path, outputs, changed=()):
+    global _marked
     outputs = write_raw([to_matlab(o) for o in outputs], str(path).removesuffix(".mat"))
     tmp = f"{path}.tmp"
+    reply = {"out": to_matlab(outputs), "changed": to_matlab(list(changed))}
+    reply["text"], _marked = _marked, False
     with open(tmp, "wb") as f:
-        sio.savemat(f, {"out": to_matlab(outputs), "changed": to_matlab(list(changed))}, format="5", long_field_names=True)
+        sio.savemat(f, reply, format="5", long_field_names=True)
     os.replace(tmp, path)
