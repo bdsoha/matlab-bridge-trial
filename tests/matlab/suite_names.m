@@ -1,11 +1,11 @@
 function suite_names(out)
-%SUITE_NAMES List which function names this MATLAB knows, for the scanner's name list.
+%SUITE_NAMES List which function names this MATLAB and its installed toolboxes know, for the scanner's name list.
 root = fileparts(out);
 fid = fopen(fullfile(root, 'python', 'mlbridge', 'data', 'known_names.txt'));
-c = textscan(fid, '%s');
+c = textscan(fid, '%s %s', 'Delimiter', '\t');
 fclose(fid);
 candidates = c{1};
-base = fullfile(matlabroot, 'toolbox', 'matlab');
+base = fullfile(matlabroot, 'toolbox');
 folders = regexp(path, pathsep, 'split');
 found = {};
 for k = 1:numel(folders)
@@ -25,6 +25,6 @@ for k = 1:numel(every)
     fprintf(f, '%s\t%d\n', every{k}, code);
 end
 fclose(f);
-check('names listed', known > 1000, sprintf('%d candidates and %d names from toolbox/matlab; %d exist here', ...
+check('names listed', known > 1000, sprintf('%d candidates and %d names from the toolbox folders; %d exist here', ...
     numel(candidates), numel(found), known));
 end

@@ -34,8 +34,7 @@ CALLER_WORKSPACE = {"evalin", "assignin", "inputname", "dbstack"}
 CONSTANTS = {"varargin", "varargout", "ans", "pi", "eps", "Inf", "inf", "NaN", "nan", "i", "j", "true", "false", "mlb"}
 STATEFUL = {"addpath", "rmpath", "path", "clear", "clearvars", "warning", "setenv", "colordef", "feature"}
 
-NAMES = {l.strip() for l in (Path(__file__).parent / "data/known_names.txt").read_text().split()} \
-    if (Path(__file__).parent / "data/known_names.txt").exists() else set()
+NAMES = {line.split("\t")[0] for line in (Path(__file__).parent / "data/known_names.txt").read_text().splitlines()}
 
 TOKEN = re.compile(r"""
   (?P<cont>\.\.\.[^\n]*\n)|(?P<num>(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?[ij]?(?![A-Za-z_]))
