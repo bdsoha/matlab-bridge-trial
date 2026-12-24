@@ -15,17 +15,18 @@ for mb = [1 16 256]
     mat = fullfile(home, 'copy.mat');
     t.matlab_save_v6 = best(@put_mat, mat, z);
     [t.matlab_load_v6, q] = best(@get_mat, mat);
-    ok = isequal(q, z);
+    bad = {};
+    bad = unless(bad, 'load', isequal(q, z));
     for k = 1:numel(places)
         tag = '';
         if k > 1, tag = '_shm'; end
         raw = fullfile(places{k}, sprintf('mlb_copy_%d.bin', feature('getpid')));
         t.(['matlab_fwrite' tag]) = best(@put_raw, raw, z);
         [t.(['matlab_fread' tag]), q] = best(@get_raw, raw, n);
-        ok = ok && isequal(q, z(:));
+        bad = unless(bad, ['fread' tag], isequal(q, z(:)));
         t.(['matlab_map_write' tag]) = best(@put_map, raw, -z);
         [t.(['matlab_map_read' tag]), q] = best(@get_map, raw, size(z));
-        ok = ok && isequal(q, -z);
+        bad = unless(bad, ['map read' tag], isequal(q, -z));
         t.(['matlab_map_read_part' tag]) = best(@get_map_part, raw, size(z));
         [s, p] = best(@call_once, 'demo/copy_probe', {mat, raw, size(z)}); %#ok<ASGLU>
         if isstruct(p)
@@ -34,7 +35,7 @@ for mb = [1 16 256]
                 t.(['python_' f{i} tag]) = p.(f{i});
             end
         else
-            ok = false;
+            bad = unless(bad, ['python probe' tag], false);
         end
         delete(raw);
     end
@@ -43,21 +44,21 @@ for mb = [1 16 256]
     if usejava('jvm')
         t.matlab_md5 = best(@md5, z);
         [t.socket_put, q] = best(@put_socket, port{1}, z);
-        ok = ok && isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6;
+        bad = unless(bad, 'socket put', isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6);
         [t.socket_get, q] = best(@get_socket, port{1}, n);
-        ok = ok && isequal(q, (0:n - 1)');
+        bad = unless(bad, 'socket get', isequal(q, (0:n - 1)'));
     end
     if exist('tcpclient', 'file')
         [t.tcpclient_put, q] = best(@put_client, port{1}, z);
-        ok = ok && (isnan(t.tcpclient_put) || (isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6));
+        bad = unless(bad, sprintf('tcpclient put (%.17g against %.17g)', q, sum(z(:))), isnan(t.tcpclient_put) || (isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6));
         [t.tcpclient_get, q] = best(@get_client, port{1}, n);
-        ok = ok && (isnan(t.tcpclient_get) || isequal(q(:), (0:n - 1)'));
+        bad = unless(bad, sprintf('tcpclient get (%d of %d values)', numel(q), n), isnan(t.tcpclient_get) || isequal(q(:), (0:n - 1)'));
     end
     t.call_small = best(@call_once, 'demo/echo', {1});
     [t.call_in, q] = best(@call_once, 'demo/total', {z});
-    ok = ok && isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6;
+    bad = unless(bad, 'call in', isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6);
     [t.call_both, q] = best(@call_once, 'demo/echo', {z});
-    ok = ok && isequal(q, z);
+    bad = unless(bad, 'call there and back', isequal(q, z));
     clear q
     names = fieldnames(t);
     failed = {};
@@ -65,9 +66,9 @@ for mb = [1 16 256]
         fprintf(log, '%d\t%s\t%.6f\n', mb, names{i}, t.(names{i}));
         if isnan(t.(names{i})) && isempty(strfind(names{i}, 'tcpclient')), failed{end + 1} = names{i}; end %#ok<AGROW,STREMP>
     end
-    check(sprintf('%d MB: every way moves the data intact', mb), ok && isempty(failed), sprintf( ...
-        'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f, call in %.1f, call there and back %.1f, small call %.1f; failed: %s', ...
-        1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read, t.call_in, t.call_both, t.call_small], sprintf('%s ', failed{:})));
+    check(sprintf('%d MB: every way moves the data intact', mb), isempty(bad) && isempty(failed), sprintf( ...
+        'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f, call in %.1f, call there and back %.1f, small call %.1f; failed: %s; wrong data: %s', ...
+        1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read, t.call_in, t.call_both, t.call_small], sprintf('%s ', failed{:}), sprintf('%s, ', bad{:})));
 end
 t = struct();
 if usejava('jvm')
@@ -146,6 +147,12 @@ c = tcpclient('127.0.0.1', port, 'Timeout', 60);
 write(c, uint8(sprintf('get %d\n', 8 * n)));
 q = read(c, n, 'double');
 clear c
+end
+
+function bad = unless(bad, name, fine)
+if ~fine
+    bad{end + 1} = name;
+end
 end
 
 function [s, q] = best(f, varargin)
