@@ -47,6 +47,18 @@ def marker(units):
     return {"mlb_text": units}
 
 
+def no_fields(shape):
+    """A struct without fields as its size, which MATLAB turns back into the struct."""
+    global _marked
+    _marked = True
+    return {"mlb_struct": np.array([shape], float)}
+
+
+def without_fields(size):
+    shape = tuple(int(n) for n in np.ravel(size))
+    return {} if shape == (1, 1) else StructArray([{} for _ in range(int(np.prod(shape)))], shape)
+
+
 def to_codes(strings, shape):
     rows = [np.frombuffer(s.encode("utf-16-le", "surrogatepass"), "<u2") for s in strings]
     width = max(map(len, rows), default=0)
@@ -88,6 +100,10 @@ def to_python(v):
         return from_codes(v["mlb_text"])
     if isinstance(v, np.ndarray) and v.dtype.names == ("mlb_text",) and v.size == 1:
         return from_codes(v.item()[0])
+    if isinstance(v, dict) and v.keys() == {"mlb_struct"}:
+        return without_fields(v["mlb_struct"])
+    if isinstance(v, np.ndarray) and v.dtype.names == ("mlb_struct",) and v.size == 1:
+        return without_fields(v.item()[0])
     if isinstance(v, np.ndarray) and v.dtype.names is not None:
         items = [{n: to_python(e[n]) for n in v.dtype.names} for e in v.ravel(order="F")]
         return items[0] if v.size == 1 else StructArray(items, v.shape, v.dtype.names)
@@ -107,7 +123,9 @@ def fields(d):
 
 def to_matlab(v):
     if isinstance(v, dict):
-        return {k: to_matlab(e) for k, e in fields(v).items()}
+        return {k: to_matlab(e) for k, e in fields(v).items()} if v else no_fields((1, 1))
+    if isinstance(v, StructArray) and not v.fields:
+        return no_fields(v.shape)
     if isinstance(v, StructArray):
         c = np.empty(len(v), dtype=[(f, object) for f in v.fields])
         for i, e in enumerate(v):

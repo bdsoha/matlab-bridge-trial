@@ -19,6 +19,8 @@ VALUES = {"column cell": Cell(["a", np.ones((1, 1))], (2, 1)), "cell matrix": Ce
           "struct array": StructArray([{"a": "x"}, {"a": "y"}, {"a": "z"}], (3, 1)), "empty cell": Cell([], (0, 0)),
           "char matrix": np.array(["ab", "cd"]), "text": "שלום é", "long field": {"a" * 60: np.ones((1, 1))},
           "nested": {"a": {"b": Cell([np.array([[True]]), np.array([[1 + 2j]])], (1, 2))}}, "int64": np.array([[2**63 - 1, -(2**63)]]),
+          "struct without fields": {}, "struct array without fields": StructArray([{}, {}, {}, {}, {}, {}], (2, 3)),
+          "struct without fields, inside": {"a": {}, "b": Cell([{}, np.ones((1, 1))], (1, 2))},
           "uint64": np.array([[2**64 - 1]], "u8"), "sparse": sp.csc_array(np.eye(4)), "single": np.ones((2, 2), "f4"),
           "odd numbers": np.array([[0.0, -0.0, 5e-324, 1.7976931348623157e308, np.nan, np.inf, -np.inf, 2.0**53 + 2]])}
 

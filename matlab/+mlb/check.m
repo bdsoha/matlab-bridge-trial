@@ -1,5 +1,5 @@
 function high = check(v, where)
-%CHECK Refuse values that cannot be sent to Python, and say which one. True if V holds text to encode.
+%CHECK Refuse values that cannot be sent to Python, and say which one. True if V holds something to encode.
 high = false;
 what = '';
 switch class(v)
@@ -16,10 +16,7 @@ switch class(v)
         end
     case 'struct'
         f = fieldnames(v);
-        if isempty(f)
-            what = 'struct without fields';
-            hint = 'Add a field or pass [].';
-        end
+        high = isempty(f);
         for i = 1:numel(v)
             for k = 1:numel(f)
                 high = mlb.check(v(i).(f{k}), sprintf('%s.%s', where, f{k})) || high;
