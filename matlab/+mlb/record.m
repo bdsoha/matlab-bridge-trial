@@ -1,7 +1,6 @@
-function out = record(id, f, n, in, names)
+function out = record(id, f, n, in, names, k)
 %RECORD Run the MATLAB code and save some calls: the first three, then fewer and fewer.
 s = mlb.state();
-k = strcmp(id, s.ids);
 s.counts(k) = s.counts(k) + 1;
 c = s.counts(k);
 mlb.state(s);

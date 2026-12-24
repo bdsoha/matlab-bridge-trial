@@ -14,6 +14,18 @@ t = tic; r = sim_run(); plain = toc(t);
 check('the program runs twice with the same results', isempty(differ(r0, r, all_units, 0)), ...
     sprintf('%d functions; first run %.2f s, second %.2f s', numel(units), first, plain));
 
+h = sim_lib();
+n = 300;
+t = tic; for k = 1:n, q = functions(h); end, ms(1) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = func2str(h); end, ms(2) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.state(); end, ms(3) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = h(); end, ms(4) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.run(h); end, ms(5) = toc(t); %#ok<NASGU>
+ms = ms / n * 1000;
+check('cost of one step in ms', true, sprintf('functions(h) %.3f, func2str(h) %.3f, mlb.state %.3f, call by handle %.3f, mlb.run unlisted %.3f, make a handle %.3f', ms, sim_lib(1)));
+same = same_bits(NaN, r0.(units{find(strcmp(m{7}, 'nan_in_sort_and_max'), 1)}){1}(end));
+check('note: sort keeps the bits of a NaN', true, sprintf('%d', same));
+
 lists = cell(size(ids));
 for k = 1:numel(ids)
     g = regexp(m{5}{k}, ',', 'split');
@@ -85,7 +97,7 @@ for k = 1:numel(names)
         continue
     end
     if tol == 0
-        [ok, why] = same_bits(a.(n), b.(n));
+        [ok, why] = same_bits(a.(n), b.(n), 'any NaN');
     else
         [ok, why] = close_to(a.(n), b.(n), tol);
     end

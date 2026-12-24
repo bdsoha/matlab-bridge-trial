@@ -34,5 +34,6 @@ for i = 1:numel(s.ids)
     fprintf(fid, '%s %s %s\n', s.ids{i}, s.modes{i}, sprintf('%s,', s.globals{i}{:}, ''));
 end
 fclose(fid);
+s.lookup = [];
 mlb.state(s);
 end

@@ -2,17 +2,31 @@ function varargout = run(f, varargin)
 %RUN Call a function in MATLAB, in Python, or both, depending on its mode.
 %   [y1, y2] = mlb.run(@fn, x1, x2)
 s = mlb.state();
-id = mlb.id(f);
-k = strcmp(id, s.ids);
 varargout = cell(1, nargout);
-if ~any(k)
+k = [];
+if ~isempty(s.ids)
+    if ~isa(s.lookup, 'containers.Map')
+        s = mlb.index(s);
+    end
+    name = func2str(f);
+    j = find(name == '/' | name == '>', 1, 'last');
+    if ~isempty(j)
+        name = name(j+1:end);
+    end
+    if isKey(s.lookup, name)
+        id = mlb.id(f);
+        c = s.lookup(name);
+        k = c(strcmp(id, s.ids(c)));
+    end
+end
+if isempty(k)
     [varargout{:}] = f(varargin{:});
     return
 end
 g = s.globals{k};
 switch s.modes{k}
     case 'record'
-        varargout = mlb.record(id, f, nargout, varargin, g);
+        varargout = mlb.record(id, f, nargout, varargin, g, k);
     case 'shadow'
         before = mlb.getglobal(g);
         [varargout{:}] = f(varargin{:});
