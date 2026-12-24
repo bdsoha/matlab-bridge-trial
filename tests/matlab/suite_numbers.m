@@ -10,6 +10,7 @@ d.many = randn(1e6, 1); d.f = [0.5 1 0.25]; d.v = [3 1 NaN 2];
 r = reference(d);
 fingerprints(fullfile(out, 'fingerprint_numbers_inputs.txt'), d);
 fingerprints(fullfile(out, 'fingerprint_numbers.txt'), r);
+save('-v6', fullfile(out, 'numbers_reference.mat'), '-struct', 'r');
 q = mlb.call('demo/numbers', 1, {d}); q = q{1};
 names = fieldnames(q);
 f = fopen(fullfile(out, 'numbers.txt'), 'w');

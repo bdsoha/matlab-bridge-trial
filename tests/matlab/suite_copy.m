@@ -73,7 +73,8 @@ if usejava('jvm')
     t.ping_socket = best(@ping_socket, port{1}, 200) / 200;
 end
 if exist('tcpclient', 'file')
-    t.ping_tcpclient = best(@ping_client, port{1}, 200) / 200;
+    t.ping_tcpclient = best(@ping_client, port{1}, 200, true) / 200;
+    t.ping_tcpclient_no_delay = best(@ping_client, port{1}, 200, false) / 200;
 end
 t.ping_call = best(@ping_call, 200) / 200;
 setenv('MLB_CONNECTION', 'url');
@@ -110,8 +111,8 @@ end
 s.close();
 end
 
-function q = ping_client(port, count)
-c = tcpclient('127.0.0.1', port);
+function q = ping_client(port, count, delay)
+c = tcpclient('127.0.0.1', port, 'EnableTransferDelay', delay);
 ask = uint8(sprintf('get 8\n'));
 q = 0;
 for k = 1:count

@@ -95,6 +95,12 @@ def _(mat, raw, shape):
         m.flush()
         del m
 
+    def write(sized):
+        with open(raw + ".out", "wb", buffering=0) as f:
+            if sized:
+                f.truncate(a.nbytes)
+            f.write(memoryview(a.T))
+
     a = read()
     t = {
         "loadmat": best(lambda: sio.loadmat(mat)["z"]),
@@ -103,6 +109,8 @@ def _(mat, raw, shape):
         "map_and_sum": best(lambda: mapped().sum()),
         "sum": best(a.sum),
         "tofile": best(lambda: a.T.tofile(raw + ".out")),
+        "write": best(lambda: write(False)),
+        "write_sized": best(lambda: write(True)),
         "map_write": best(map_write),
         "savemat": best(lambda: sio.savemat(mat + ".out", {"z": a}, format="5")),
     }

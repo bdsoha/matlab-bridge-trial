@@ -13,6 +13,8 @@ t = tic; r0 = sim_run(); first = toc(t);
 t = tic; r = sim_run(); plain = toc(t);
 fingerprints(fullfile(out, 'fingerprint_sim_inputs.txt'), sim_inputs());
 fingerprints(fullfile(out, 'fingerprint_sim.txt'), r0);
+q = r0.sim_old_text;
+check('note: text read from a source file in an old Windows encoding', true, sprintf('%d characters, codes %s', q{2}, sprintf('%d ', q{3})));
 w = sim_wrapped(sim_inputs());
 fid = fopen(fullfile(code, 'sim_direct.txt'));
 d = textscan(fid, '%s %s', 'Delimiter', '\t');

@@ -25,6 +25,10 @@ jobs:
           - { os: ubuntu-latest, release: latest, suites: heavy }
           - { os: windows-latest, release: R2021a, suites: heavy }
           - { os: windows-latest, release: latest, suites: heavy }
+          - { os: ubuntu-latest, release: R2021a, suites: nojvm }
+          - { os: windows-latest, release: R2021a, suites: nojvm }
+          - { os: ubuntu-latest, release: latest, suites: nojvm }
+          - { os: windows-latest, release: latest, suites: nojvm }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -56,6 +60,7 @@ jobs:
       - uses: matlab-actions/run-command@v3
         timeout-minutes: 15
         with:
+          startup-options: ${{ matrix.suites == 'nojvm' && '-nojvm' || '' }}
           command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight'', ''sim''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults'', ''copy'', ''sim''' }})
       - name: Compare recorded calls
         if: always() && matrix.suites == 'heavy'
@@ -72,6 +77,7 @@ jobs:
           path: |
             out/results_*.txt
             out/numbers.txt
+            out/numbers_reference.mat
             out/copy.txt
             out/fingerprint_*.txt
             out/**/service_*.log

@@ -14,7 +14,7 @@ def test_copy_probe_times_every_way(tmp_path):
     z.T.tofile(raw)
     out, _ = registry.invoke("demo/copy_probe", [mat, raw, np.array([[1024.0, 128.0]])], 1)
     seconds = {name: float(np.ravel(value)[0]) for name, value in out[0].items()}
-    assert len(seconds) == 8 and all(0 <= s < 5 for s in seconds.values())
+    assert len(seconds) == 10 and all(0 <= s < 5 for s in seconds.values())
     assert sorted(p.name for p in tmp_path.iterdir()) == ["copy.bin", "copy.mat"]
 
 
