@@ -3,7 +3,7 @@ function msg = send(base)
 %   Uses one open connection through Java. Without Java, each call opens its own.
 s = mlb.state();
 if ~s.java
-    msg = urlread(s.url, 'get', {'token', s.token, 'call', base});
+    msg = urlread(s.url, 'get', {'token', s.token, 'call', base}, s.wait{:});
     return
 end
 if s.busy && ~isempty(s.socket)

@@ -38,6 +38,15 @@ check('"clear all" in a script keeps the connection', q{1} == 6 && s2.n == n + 1
 setenv('MLB_CONNECTION', 'url'); mlb.reset(); fresh(home);
 q = echo(randn(600)); s = mlb.state();
 check('works without Java', isequal(size(q{1}), [600 600]) && ~s.java);
+t = tic;
+why = '';
+try
+    q = mlb.call('demo/sleep', 1, {20});
+catch e
+    q = {[]};
+    why = e.message;
+end
+check('a call that takes 20 seconds, without Java', isequal(q{1}, 20), sprintf('%.1f s; urlread told to wait: %d %s', toc(t), ~isempty(s.wait), why));
 setenv('MLB_CONNECTION', ''); mlb.reset();
 
 odd = fullfile(out, ['with space ' word]);

@@ -1,6 +1,7 @@
 function s = start(s)
 %START Start the Python service for this session.
 %   A folder name outside ASCII is not passed on the command line, which damages it on Windows.
+%   Without Java, urlread gives up on a long call unless it is told to wait; a release that does not know the option keeps its default.
 if ~exist(s.home, 'dir')
     [made, why] = mkdir(s.home);
     if ~made
@@ -56,4 +57,12 @@ fclose(fid);
 s.java = usejava('jvm') && ~strcmp(getenv('MLB_CONNECTION'), 'url');
 s.socket = [];
 s.busy = false;
+s.wait = {};
+if ~s.java
+    try
+        urlread(s.url, 'get', {'token', s.token, 'ping', '1'}, 'Timeout', 86400);
+        s.wait = {'Timeout', 86400};
+    catch
+    end
+end
 end

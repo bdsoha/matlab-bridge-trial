@@ -83,8 +83,11 @@ def main():
             if "stop" in q:
                 os._exit(0)
             try:
-                with one_at_a_time:
-                    text = handle(q["call"], a.home)
+                if "ping" in q:
+                    text = "ok"
+                else:
+                    with one_at_a_time:
+                        text = handle(q["call"], a.home)
             except registry.MatlabError as e:
                 text = f"raise\n{e.identifier}\n{e.message}"
             except Exception:
