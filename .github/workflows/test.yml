@@ -61,7 +61,7 @@ jobs:
         timeout-minutes: 15
         with:
           startup-options: ${{ matrix.suites == 'nojvm' && '-nojvm' || '' }}
-          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight'', ''sim''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults'', ''copy'', ''sim''' }})
+          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight'', ''sim''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults'', ''copy'', ''names'', ''sim''' }})
       - name: Compare recorded calls
         if: always() && matrix.suites == 'heavy'
         shell: bash
@@ -77,6 +77,7 @@ jobs:
           path: |
             out/results_*.txt
             out/numbers.txt
+            out/names.txt
             out/numbers_reference.mat
             out/copy.txt
             out/fingerprint_*.txt
