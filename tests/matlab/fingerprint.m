@@ -7,7 +7,7 @@ text = sprintf('%d:%08x%08x', n, mod(sum(b), 4294967291), mod(sum(b .* w), 42949
 end
 
 function b = bytes(v)
-head = [double(class(v))'; double(size(v))'];
+head = [double(class(v)), size(v)]';
 if iscell(v)
     parts = cell(numel(v), 1);
     for k = 1:numel(v)
@@ -34,7 +34,8 @@ elseif isnumeric(v)
     if isfloat(v)
         v(isnan(v)) = NaN;
     end
-    b = [head; double(typecast(v, 'uint8'))];
+    v = double(typecast(v, 'uint8'));
+    b = [head; v(:)];
 else
     b = head;
 end

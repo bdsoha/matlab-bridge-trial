@@ -46,6 +46,12 @@ for mb = [1 16 256]
         [t.socket_get, q] = best(@get_socket, port{1}, n);
         ok = ok && isequal(q, (0:n - 1)');
     end
+    if exist('tcpclient', 'file')
+        [t.tcpclient_put, q] = best(@put_client, port{1}, z);
+        ok = ok && isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6;
+        [t.tcpclient_get, q] = best(@get_client, port{1}, n);
+        ok = ok && isequal(q(:), (0:n - 1)');
+    end
     t.call_small = best(@call_once, 'demo/echo', {1});
     [t.call_in, q] = best(@call_once, 'demo/total', {z});
     ok = ok && isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6;
@@ -62,7 +68,83 @@ for mb = [1 16 256]
         'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f, call in %.1f, call there and back %.1f, small call %.1f; failed: %s', ...
         1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read, t.call_in, t.call_both, t.call_small], sprintf('%s ', failed{:})));
 end
+t = struct();
+if usejava('jvm')
+    t.ping_socket = best(@ping_socket, port{1}, 200) / 200;
+end
+if exist('tcpclient', 'file')
+    t.ping_tcpclient = best(@ping_client, port{1}, 200) / 200;
+end
+t.ping_call = best(@ping_call, 200) / 200;
+setenv('MLB_CONNECTION', 'url');
+mlb.reset();
+fresh(home);
+mlb.call('demo/echo', 1, {1});
+t.ping_call_url = best(@ping_call, 200) / 200;
+setenv('MLB_CONNECTION', '');
+mlb.reset();
+names = fieldnames(t);
+note = '';
+for i = 1:numel(names)
+    fprintf(log, '0\t%s\t%.6f\n', names{i}, t.(names{i}));
+    note = [note sprintf('%s %.3f, ', names{i}, 1000 * t.(names{i}))]; %#ok<AGROW>
+end
 fclose(log);
+check('ms for one small exchange, by kind of connection', ~any(isnan(cell2mat(struct2cell(t)))), ...
+    sprintf('%sJava %d (%s)', note, usejava('jvm'), regexprep(version('-java'), '\s+', ' ')));
+end
+
+function q = ping_socket(port, count)
+s = java.net.Socket('127.0.0.1', port);
+s.setTcpNoDelay(true);
+to = s.getOutputStream();
+from = s.getInputStream();
+ask = uint8(sprintf('get 8\n'));
+q = 0;
+for k = 1:count
+    to.write(ask);
+    for i = 1:8
+        q = q + from.read();
+    end
+end
+s.close();
+end
+
+function q = ping_client(port, count)
+c = tcpclient('127.0.0.1', port);
+ask = uint8(sprintf('get 8\n'));
+q = 0;
+for k = 1:count
+    write(c, ask);
+    q = q + read(c, 1, 'double');
+end
+clear c
+end
+
+function q = ping_call(count)
+for k = 1:count
+    q = mlb.call('demo/echo', 1, {k});
+end
+q = q{1};
+end
+
+function q = put_client(port, z)
+c = tcpclient('127.0.0.1', port, 'Timeout', 60);
+write(c, uint8(sprintf('put %d\n', 8 * numel(z))));
+write(c, z(:)');
+line = '';
+while isempty(line) || line(end) ~= 10
+    line = [line char(read(c, 1, 'uint8'))]; %#ok<AGROW>
+end
+q = str2double(line);
+clear c
+end
+
+function q = get_client(port, n)
+c = tcpclient('127.0.0.1', port, 'Timeout', 60);
+write(c, uint8(sprintf('get %d\n', 8 * n)));
+q = read(c, n, 'double');
+clear c
 end
 
 function [s, q] = best(f, varargin)
