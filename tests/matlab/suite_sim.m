@@ -29,25 +29,32 @@ check('listing every function keeps the results', isempty(differ(r0, r, all_unit
     sprintf('listing took %.2f s; a run takes %.2f s unlisted and %.2f s listed', listing, plain, listed));
 
 hs = sim_lib();
-s = mlb.state();
-if ~isa(s.lookup, 'containers.Map'), s = mlb.index(s); end
-names = cellfun(@func2str, hs, 'UniformOutput', false);
-table = struct();
-for k = 1:numel(hs), table.(names{k}) = k; end
-n = numel(hs);
+every = sim_lib(1);
+every = every(1:min(end, 2000));
+cells = num2cell(every);
+names = cellfun(@func2str, every, 'UniformOutput', false);
+n = numel(every);
 ms = zeros(1, 9);
-t = tic; for k = 1:n, q = functions(hs{k}); end, ms(1) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = functions(hs{k}); end, ms(2) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = mlb.id(hs{k}); end, ms(3) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = isKey(s.lookup, names{k}); end, ms(4) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = s.lookup(names{k}); end, ms(5) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = isfield(table, names{k}) && table.(names{k}) > 0; end, ms(6) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = strcmp(names{k}, s.ids); end, ms(7) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = hs{k}(); end, ms(8) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = mlb.run(hs{k}); end, ms(9) = toc(t); %#ok<NASGU>
-check('cost of one step in ms, with every function listed', true, sprintf(['%d handles: functions %.3f, again %.3f, mlb.id %.3f, ' ...
-    'Map isKey %.3f, Map get %.3f, struct field %.3f, strcmp over the list %.3f, call %.3f, mlb.run %.3f'], n, ms / n * 1000));
-
+t = tic; for k = 1:n, q = takes(k); end, ms(1) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = takes(names{k}); end, ms(2) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = takes(every{1}); end, ms(3) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = takes(every{k}); end, ms(4) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = takes(every{k}); end, ms(5) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = takes(cells(k)); end, ms(6) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = inspects(every{k}); end, ms(7) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.id(every{k}); end, ms(8) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.state(); end, ms(9) = toc(t); %#ok<NASGU>
+check('cost in ms of passing a value to a small function', true, sprintf(['%d handles: a number %.4f, a name %.4f, one handle %.4f, ' ...
+    'each handle %.4f, again %.4f, each handle in a cell %.4f, func2str inside %.4f, mlb.id %.4f, mlb.state %.4f'], n, ms / n * 1000));
+n = numel(hs);
+ms = zeros(1, 5);
+t = tic; for k = 1:n, q = hs{k}(); end, ms(1) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = calls(hs{k}); end, ms(2) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = calls_feval(hs{k}); end, ms(3) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.run(hs{k}); end, ms(4) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.run(hs{1}); end, ms(5) = toc(t); %#ok<NASGU>
+check('cost in ms of calling through a handle', true, sprintf(['%d handles: directly %.4f, inside a function %.4f, with feval %.4f, ' ...
+    'mlb.run %.4f, mlb.run on one handle %.4f'], n, ms / n * 1000));
 profiled(fullfile(out, 'profile.txt'), 'every function listed, all in MATLAB');
 mlb.mode(ids(moves), 'record');
 t = tic; r = sim_run();
@@ -181,4 +188,20 @@ for k = 1:numel(t)
     end
 end
 fclose(f);
+end
+
+function y = takes(f) %#ok<INUSD>
+y = isempty(1);
+end
+
+function y = inspects(f)
+y = func2str(f);
+end
+
+function y = calls(f)
+y = f();
+end
+
+function y = calls_feval(f)
+y = feval(f);
 end

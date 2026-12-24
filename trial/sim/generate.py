@@ -939,8 +939,10 @@ def generate(out, functions=300, sections=40):
         manifest.append("\t".join([f"scale_{file}", f"{file}/scale", "moves", "1", "-", "-", "same_name_in_files"]))
         head = f"function r = {file}(r, in)\n%{file.upper()} Made-up legacy code: many inner functions in one file, sharing globals.\n"
         if file == "sim_lib":
-            handles = ", ".join("@" + n.split("/")[1] for n, q in calls if q.name == "no_inputs" and n.startswith("sim_lib/"))
-            head += f"if nargin == 0\n    r = {{{handles}}};\n    return\nend\n"
+            mine = [(n.split("/")[1], q) for n, q in calls if n.startswith("sim_lib/")]
+            few = ", ".join("@" + n for n, q in mine if q.name == "no_inputs")
+            every = ", ...\n        ".join("@" + n for n, q in mine)
+            head += f"if nargin == 0\n    r = {{{few}}};\n    return\nend\nif nargin == 1\n    r = {{{every}}};\n    return\nend\n"
         end = "" if file == "sim_part3" else "end\n"
         (out / f"{file}.m").write_text(head + "\n".join(callers[file]) + "\n" + end + "\n" + "\n\n".join(bodies[file]) + "\n")
     (out / "sim_inputs.m").write_text("function in = sim_inputs()\n%SIM_INPUTS The same inputs for every run.\n"
