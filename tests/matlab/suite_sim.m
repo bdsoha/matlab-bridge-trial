@@ -14,15 +14,6 @@ t = tic; r = sim_run(); plain = toc(t);
 check('the program runs twice with the same results', isempty(differ(r0, r, all_units, 0)), ...
     sprintf('%d functions; first run %.2f s, second %.2f s', numel(units), first, plain));
 
-h = sim_lib();
-n = 300;
-t = tic; for k = 1:n, q = functions(h); end, ms(1) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = func2str(h); end, ms(2) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = mlb.state(); end, ms(3) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = h(); end, ms(4) = toc(t); %#ok<NASGU>
-t = tic; for k = 1:n, q = mlb.run(h); end, ms(5) = toc(t); %#ok<NASGU>
-ms = ms / n * 1000;
-check('cost of one step in ms', true, sprintf('functions(h) %.3f, func2str(h) %.3f, mlb.state %.3f, call by handle %.3f, mlb.run unlisted %.3f, make a handle %.3f', ms, sim_lib(1)));
 same = same_bits(NaN, r0.(units{find(strcmp(m{7}, 'nan_in_sort_and_max'), 1)}){1}(end));
 check('note: sort keeps the bits of a NaN', true, sprintf('%d', same));
 
@@ -35,6 +26,26 @@ t = tic; mlb.globals(ids, lists); listing = toc(t);
 t = tic; r = sim_run(); listed = toc(t);
 check('listing every function keeps the results', isempty(differ(r0, r, all_units, 0)), ...
     sprintf('listing took %.2f s; a run takes %.2f s unlisted and %.2f s listed', listing, plain, listed));
+
+hs = sim_lib();
+s = mlb.state();
+if ~isa(s.lookup, 'containers.Map'), s = mlb.index(s); end
+names = cellfun(@func2str, hs, 'UniformOutput', false);
+table = struct();
+for k = 1:numel(hs), table.(names{k}) = k; end
+n = numel(hs);
+ms = zeros(1, 9);
+t = tic; for k = 1:n, q = functions(hs{k}); end, ms(1) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = functions(hs{k}); end, ms(2) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.id(hs{k}); end, ms(3) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = isKey(s.lookup, names{k}); end, ms(4) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = s.lookup(names{k}); end, ms(5) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = isfield(table, names{k}) && table.(names{k}) > 0; end, ms(6) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = strcmp(names{k}, s.ids); end, ms(7) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = hs{k}(); end, ms(8) = toc(t); %#ok<NASGU>
+t = tic; for k = 1:n, q = mlb.run(hs{k}); end, ms(9) = toc(t); %#ok<NASGU>
+check('cost of one step in ms, with every function listed', true, sprintf(['%d handles: functions %.3f, again %.3f, mlb.id %.3f, ' ...
+    'Map isKey %.3f, Map get %.3f, struct field %.3f, strcmp over the list %.3f, call %.3f, mlb.run %.3f'], n, ms / n * 1000));
 
 mlb.mode(ids(moves), 'record');
 t = tic; r = sim_run();
