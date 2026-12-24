@@ -11,8 +11,14 @@ else
     [x, fs] = wavread(fullfile(old, 'vaiueo2d.wav')); %#ok<DWVRD>
 end
 p = struct('DisplayPlots', 0);
-mlb.call('MulticueF0v14/zfirstac', 1, {x, fs, 100, 30});
+python = has_python();
+if python
+    mlb.call('MulticueF0v14/zfirstac', 1, {x, fs, 100, 30});
+else
+    check('skipped: shadow and python modes need Python', true, '');
+end
 v = {'original', 'matlab'; 'wrapped', 'matlab'; 'wrapped', 'shadow'; 'wrapped', 'python'; 'wrapped_loop', 'python'; 'wrapped', 'matlab'; 'original', 'matlab'};
+if ~python, v = v(strcmp(v(:, 2), 'matlab'), :); end
 t = zeros(3, size(v, 1));
 for r = 1:3
     for k = 1:size(v, 1)
@@ -25,7 +31,7 @@ for r = 1:3
         rmpath(d);
     end
 end
-base = median([t(:, 1); t(:, 7)]);
+base = median([t(:, 1); t(:, end)]);
 for k = 1:size(v, 1)
     e = max(abs(f{k}(:) - f{1}(:)));
     same = isequal(u{k}, u{1});
@@ -33,21 +39,23 @@ for k = 1:size(v, 1)
     check(sprintf('%s, mode %s', v{k, 1}, v{k, 2}), good, sprintf('%.3f %.3f %.3f s, %+.1f%%, pitch change %.1e Hz', t(:, k), 100 * (median(t(:, k)) / base - 1), e));
 end
 
-addpath(fullfile(here, 'wrapped'));
-set_all(F, 'python');
-[f0, vuv] = MulticueF0v14(x, fs, p); %#ok<ASGLU>
-rmpath(fullfile(here, 'wrapped'));
-addpath(old);
-for k = 1:2
-    if k == 1, g = f{1}; else, g = f0; end
-    randn('state', 1); rand('state', 1); %#ok<RAND>
-    ap = exstraightAPind(x, fs, g);
-    sg = exstraightspec(x, g, fs);
-    sy{k} = exstraightsynth(g, sg, ap, fs); %#ok<AGROW>
+if python
+    addpath(fullfile(here, 'wrapped'));
+    set_all(F, 'python');
+    [f0, vuv] = MulticueF0v14(x, fs, p); %#ok<ASGLU>
+    rmpath(fullfile(here, 'wrapped'));
+    addpath(old);
+    for k = 1:2
+        if k == 1, g = f{1}; else, g = f0; end
+        randn('state', 1); rand('state', 1); %#ok<RAND>
+        ap = exstraightAPind(x, fs, g);
+        sg = exstraightspec(x, g, fs);
+        sy{k} = exstraightsynth(g, sg, ap, fs); %#ok<AGROW>
+    end
+    w = max(abs(sy{1}(:) - sy{2}(:))) / max(abs(sy{1}(:)));
+    check('sound of the whole program', w < 1e-6, sprintf('change/largest %.1e', w));
+    rmpath(old);
 end
-w = max(abs(sy{1}(:) - sy{2}(:))) / max(abs(sy{1}(:)));
-check('sound of the whole program', w < 1e-6, sprintf('change/largest %.1e', w));
-rmpath(old);
 
 for k = 1:7
     q = p; y = x; w = fs;

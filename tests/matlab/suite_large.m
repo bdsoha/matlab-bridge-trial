@@ -1,5 +1,6 @@
 function suite_large(out)
 %SUITE_LARGE Large arrays, very many elements, very many calls and long calls.
+if ~has_python(), check('skipped: needs Python', true, ''); return, end
 mlb.call('demo/echo', 1, {1});
 for mb = [1 32 128 512 1024 2200]
     z = randn(1024, mb * 128);

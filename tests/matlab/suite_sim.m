@@ -76,47 +76,53 @@ check('cost in ms of calling through a handle', true, sprintf(['%d handles: dire
 mlb.mode(ids(moves), 'record');
 t = tic; r = sim_run();
 check('same results: record', isempty(differ(r0, r, all_units, 0)), sprintf('%.2f s', toc(t)));
-mlb.mode(ids(moves), 'shadow');
-t = tic; r = sim_run();
-bad = differ(r0, r, all_units, 0);
-check('same results: shadow', isempty(bad), sprintf('%.2f s %s', toc(t), few(bad)));
-lines = regexp(strtrim(fileread(fullfile(home, 'shadow.jsonl'))), '\n', 'split');
-bad = lines(~cellfun('isempty', strfind(lines, '"ok": false')));
-check('shadow: Python agrees with MATLAB on every call', isempty(bad), sprintf('%d of %d calls differ %s', numel(bad), numel(lines), few(bad)));
-noted = {};
-if exist(fullfile(home, 'problems.log'), 'file')
-    noted = regexp(strtrim(fileread(fullfile(home, 'problems.log'))), '\n', 'split');
+if has_python()
+    mlb.mode(ids(moves), 'shadow');
+    t = tic; r = sim_run();
+    bad = differ(r0, r, all_units, 0);
+    check('same results: shadow', isempty(bad), sprintf('%.2f s %s', toc(t), few(bad)));
+    lines = regexp(strtrim(fileread(fullfile(home, 'shadow.jsonl'))), '\n', 'split');
+    bad = lines(~cellfun('isempty', strfind(lines, '"ok": false')));
+    check('shadow: Python agrees with MATLAB on every call', isempty(bad), sprintf('%d of %d calls differ %s', numel(bad), numel(lines), few(bad)));
+    noted = {};
+    if exist(fullfile(home, 'problems.log'), 'file')
+        noted = regexp(strtrim(fileread(fullfile(home, 'problems.log'))), '\n', 'split');
+    end
+    check('shadow: no call failed in Python', isempty(noted), sprintf('%d noted %s', numel(noted), few(noted)));
+    
+    mlb.mode(ids(moves | back), 'python');
+    t = tic; r = sim_run(); python = toc(t);
+    bad = differ(r0, r, [units(exact); {'globals'}], 0);
+    check('python: results of exact arithmetic keep their bits', isempty(bad), sprintf('%d of %d differ %s', numel(bad), sum(exact) + 1, few(bad)));
+    bad = differ(r0, r, units(~exact), 1e-9);
+    check('python: other numeric results stay within 1e-9', isempty(bad), sprintf('%d of %d differ %s', numel(bad), sum(~exact), few(bad)));
+    log = '';
+    if exist(fullfile(home, 'problems.log'), 'file')
+        log = fileread(fullfile(home, 'problems.log'));
+    end
+    found = true;
+    for k = find(back)'
+        found = found && ~isempty(strfind(log, ids{k})); %#ok<STREMP>
+    end
+    check('python: functions with a handle input ran in MATLAB and were noted', found, sprintf('%d functions', sum(back)));
+    
+    half = false(size(ids)); half(1:2:end) = true;
+    mlb.mode(ids(moves | back), 'matlab');
+    mlb.mode(ids(moves & half), 'python');
+    r = sim_run();
+    bad = [differ(r0, r, [units(exact); {'globals'}], 0), differ(r0, r, units(~exact), 1e-9)];
+    check('every second function in Python', isempty(bad), few(bad));
+else
+    check('skipped: shadow and python modes need Python', true, '');
 end
-check('shadow: no call failed in Python', isempty(noted), sprintf('%d noted %s', numel(noted), few(noted)));
-
-mlb.mode(ids(moves | back), 'python');
-t = tic; r = sim_run(); python = toc(t);
-bad = differ(r0, r, [units(exact); {'globals'}], 0);
-check('python: results of exact arithmetic keep their bits', isempty(bad), sprintf('%d of %d differ %s', numel(bad), sum(exact) + 1, few(bad)));
-bad = differ(r0, r, units(~exact), 1e-9);
-check('python: other numeric results stay within 1e-9', isempty(bad), sprintf('%d of %d differ %s', numel(bad), sum(~exact), few(bad)));
-log = '';
-if exist(fullfile(home, 'problems.log'), 'file')
-    log = fileread(fullfile(home, 'problems.log'));
-end
-found = true;
-for k = find(back)'
-    found = found && ~isempty(strfind(log, ids{k})); %#ok<STREMP>
-end
-check('python: functions with a handle input ran in MATLAB and were noted', found, sprintf('%d functions', sum(back)));
-
-half = false(size(ids)); half(1:2:end) = true;
-mlb.mode(ids(moves | back), 'matlab');
-mlb.mode(ids(moves & half), 'python');
-r = sim_run();
-bad = [differ(r0, r, [units(exact); {'globals'}], 0), differ(r0, r, units(~exact), 1e-9)];
-check('every second function in Python', isempty(bad), few(bad));
 mlb.mode(ids(moves), 'matlab');
 r = sim_run();
 bad = differ(r0, r, all_units, 0);
 check('switched back to MATLAB', isempty(bad), few(bad));
-check('time for one run', true, sprintf('unlisted %.2f s, listed %.2f s, python %.2f s, %.3f ms per function for looking it up', ...
-    plain, listed, python, (listed - plain) / numel(units) * 1000));
+if has_python()
+    check('time for one run', true, sprintf('unlisted %.2f s, listed %.2f s, python %.2f s, %.3f ms per function for looking it up', ...
+        plain, listed, python, (listed - plain) / numel(units) * 1000));
+end
 
 lines = numel(regexp(fileread(fullfile(code, 'sim_script.m')), '\n'));
 evalin('base', 'sim_script'); a = left_behind();

@@ -4,6 +4,8 @@ Temporary repository. It tests a small bridge that lets MATLAB run single functi
 
 - `tests/matlab`: test suites for values, numbers, monolith shapes, faults, large data and a real program. Start them with `run_suites`.
 - `trial/plant`: a small made-up program with the shape of a legacy monolith.
+- `trial/kit.py`: packs the bridge, the suites and a generated program into one zip for a machine without internet; `tests/matlab/kit.m` runs it there, with or without Python, and writes one text file (`trial/KIT.md`).
+- `python -m mlbridge.extract`: cuts sections of a huge script into functions.
 - `trial/sim`: a generator that writes a larger made-up program from a list of legacy patterns, each in MATLAB and in Python.
 - `matlab/+mlb`, `python/mlbridge`: the bridge.
 - `python/ports`: functions ported to Python: from legacy STRAIGHT and for the tests.

@@ -29,6 +29,10 @@ jobs:
           - { os: windows-latest, release: R2021a, suites: nojvm }
           - { os: ubuntu-latest, release: latest, suites: nojvm }
           - { os: windows-latest, release: latest, suites: nojvm }
+          - { os: ubuntu-latest, release: R2021a, suites: kit }
+          - { os: windows-latest, release: R2021a, suites: kit }
+          - { os: ubuntu-latest, release: latest, suites: kit }
+          - { os: windows-latest, release: latest, suites: kit }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -43,8 +47,9 @@ jobs:
         with:
           release: ${{ matrix.release }}
           cache: true
-          products: ${{ matrix.suites == 'heavy' && 'Signal_Processing_Toolbox Parallel_Computing_Toolbox' || '' }}
+          products: ${{ (matrix.suites == 'heavy' || matrix.suites == 'kit') && 'Signal_Processing_Toolbox Parallel_Computing_Toolbox' || '' }}
       - name: Tell MATLAB where Python is
+        if: matrix.suites != 'kit'
         shell: bash
         run: |
           python - <<'EOF' >> "$GITHUB_ENV"
@@ -56,12 +61,15 @@ jobs:
           print("PYTHONUTF8=1")
           EOF
       - name: Generate the made-up legacy program
+        if: matrix.suites != 'kit'
         run: python trial/sim/generate.py out/sim_code --functions ${{ matrix.suites == 'heavy' && 5000 || 300 }} --sections ${{ matrix.suites == 'heavy' && 400 || 40 }}
       - name: Cut the sections of its huge script into functions
+        if: matrix.suites != 'kit'
         run: |
           python -m mlbridge.extract out/sim_code/sim_script.m sim_script_cut --sections
           python -m mlbridge.extract out/sim_code/sim_script.m sim_script_slim --sections --keep result --to out/sim_code/sim_script_slim.m
       - uses: matlab-actions/run-command@v3
+        if: matrix.suites != 'kit'
         timeout-minutes: 15
         with:
           startup-options: ${{ matrix.suites == 'nojvm' && '-nojvm' || '' }}
@@ -71,11 +79,11 @@ jobs:
         shell: bash
         run: sleep 5; python trial/check.py
       - name: Summary
-        if: always()
+        if: always() && matrix.suites != 'kit'
         shell: bash
         run: python trial/summary.py "${{ matrix.suites }}, ${{ matrix.release }}, ${{ matrix.os }}"
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.suites != 'kit'
         with:
           name: results-${{ matrix.suites }}-${{ matrix.release }}-${{ matrix.os }}
           path: |
@@ -89,4 +97,44 @@ jobs:
             out/**/problems.log
             out/sim/shadow.jsonl
             out/sim_code/sim_manifest.txt
+          retention-days: 7
+      - name: Build the offline kit and unpack it
+        if: matrix.suites == 'kit'
+        shell: bash
+        run: |
+          python trial/kit.py kit.zip
+          python -m zipfile -e kit.zip kitrun
+          python -c "import sys; print('MLB_PYTHON=' + sys.executable)" >> "$GITHUB_ENV"
+      - name: Run the kit without Python
+        if: matrix.suites == 'kit'
+        uses: matlab-actions/run-command@v3
+        timeout-minutes: 10
+        with:
+          command: cd(fullfile('kitrun', 'kit')); addpath(fullfile(pwd, 'tests', 'matlab')); kit('none')
+      - name: Keep the result without Python
+        if: matrix.suites == 'kit'
+        shell: bash
+        run: cp kitrun/kit/out/kit_result.txt kit_result_none.txt
+      - name: Run the kit with Python
+        if: matrix.suites == 'kit'
+        uses: matlab-actions/run-command@v3
+        timeout-minutes: 15
+        with:
+          command: cd(fullfile('kitrun', 'kit')); addpath(fullfile(pwd, 'tests', 'matlab')); kit
+      - name: Check the kit's results
+        if: matrix.suites == 'kit'
+        shell: bash
+        run: |
+          status=0
+          python trial/kit_check.py kit_result_none.txt --no-python || status=1
+          python trial/kit_check.py kitrun/kit/out/kit_result.txt || status=1
+          exit $status
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.suites == 'kit'
+        with:
+          name: results-${{ matrix.suites }}-${{ matrix.release }}-${{ matrix.os }}
+          path: |
+            kit_result_none.txt
+            kitrun/kit/out/kit_result.txt
+            kitrun/kit/out/kit_names_found.txt
           retention-days: 7

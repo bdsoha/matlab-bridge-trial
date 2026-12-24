@@ -3,10 +3,15 @@ function suite_copy(out)
 %   Every time goes to out/copy.txt, to compare releases and systems. Each stage runs twice; the faster run counts.
 %   tcpclient is timed where it works: it needs Java on older releases.
 home = fullfile(out, 'copy');
-mlb.call('demo/echo', 1, {1});
+python = has_python();
+if python
+    mlb.call('demo/echo', 1, {1});
+    port = mlb.call('demo/byte_server', 1, {});
+else
+    check('skipped: moving data to and from Python needs Python', true, '');
+end
 places = {home};
 if exist('/dev/shm', 'dir'), places{2} = '/dev/shm'; end
-port = mlb.call('demo/byte_server', 1, {});
 log = fopen(fullfile(out, 'copy.txt'), 'w');
 for mb = [1 16 256]
     z = randn(1024, mb * 128);
@@ -28,14 +33,16 @@ for mb = [1 16 256]
         [t.(['matlab_map_read' tag]), q] = best(@get_map, raw, size(z));
         bad = unless(bad, ['map read' tag], isequal(q, -z));
         t.(['matlab_map_read_part' tag]) = best(@get_map_part, raw, size(z));
-        [s, p] = best(@call_once, 'demo/copy_probe', {mat, raw, size(z)}); %#ok<ASGLU>
-        if isstruct(p)
-            f = fieldnames(p);
-            for i = 1:numel(f)
-                t.(['python_' f{i} tag]) = p.(f{i});
+        if python
+            [s, p] = best(@call_once, 'demo/copy_probe', {mat, raw, size(z)}); %#ok<ASGLU>
+            if isstruct(p)
+                f = fieldnames(p);
+                for i = 1:numel(f)
+                    t.(['python_' f{i} tag]) = p.(f{i});
+                end
+            else
+                bad = unless(bad, ['python probe' tag], false);
             end
-        else
-            bad = unless(bad, ['python probe' tag], false);
         end
         delete(raw);
     end
@@ -43,57 +50,69 @@ for mb = [1 16 256]
     t.matlab_sum = best(@total, z);
     if usejava('jvm')
         t.matlab_md5 = best(@md5, z);
-        [t.socket_put, q] = best(@put_socket, port{1}, z);
-        bad = unless(bad, 'socket put', isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6);
-        [t.socket_get, q] = best(@get_socket, port{1}, n);
-        bad = unless(bad, 'socket get', isequal(q, (0:n - 1)'));
+        if python
+            [t.socket_put, q] = best(@put_socket, port{1}, z);
+            bad = unless(bad, 'socket put', isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6);
+            [t.socket_get, q] = best(@get_socket, port{1}, n);
+            bad = unless(bad, 'socket get', isequal(q, (0:n - 1)'));
+        end
     end
-    if exist('tcpclient', 'file')
-        [t.tcpclient_put, q] = best(@put_client, port{1}, z);
-        bad = unless(bad, sprintf('tcpclient put (%.17g against %.17g)', q, sum(z(:))), isnan(t.tcpclient_put) || (isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6));
-        [t.tcpclient_get, q] = best(@get_client, port{1}, n);
-        bad = unless(bad, sprintf('tcpclient get (%d of %d values)', numel(q), n), isnan(t.tcpclient_get) || isequal(q(:), (0:n - 1)'));
+    if python
+        if exist('tcpclient', 'file')
+            [t.tcpclient_put, q] = best(@put_client, port{1}, z);
+            bad = unless(bad, sprintf('tcpclient put (%.17g against %.17g)', q, sum(z(:))), isnan(t.tcpclient_put) || (isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6));
+            [t.tcpclient_get, q] = best(@get_client, port{1}, n);
+            bad = unless(bad, sprintf('tcpclient get (%d of %d values)', numel(q), n), isnan(t.tcpclient_get) || isequal(q(:), (0:n - 1)'));
+        end
+        t.call_small = best(@call_once, 'demo/echo', {1});
+        [t.call_in, q] = best(@call_once, 'demo/total', {z});
+        bad = unless(bad, 'call in', isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6);
+        [t.call_both, q] = best(@call_once, 'demo/echo', {z});
+        bad = unless(bad, 'call there and back', isequal(q, z));
+        clear q
     end
-    t.call_small = best(@call_once, 'demo/echo', {1});
-    [t.call_in, q] = best(@call_once, 'demo/total', {z});
-    bad = unless(bad, 'call in', isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6);
-    [t.call_both, q] = best(@call_once, 'demo/echo', {z});
-    bad = unless(bad, 'call there and back', isequal(q, z));
-    clear q
     names = fieldnames(t);
     failed = {};
     for i = 1:numel(names)
         fprintf(log, '%d\t%s\t%.6f\n', mb, names{i}, t.(names{i}));
         if isnan(t.(names{i})) && isempty(strfind(names{i}, 'tcpclient')), failed{end + 1} = names{i}; end %#ok<AGROW,STREMP>
     end
-    check(sprintf('%d MB: every way moves the data intact', mb), isempty(bad) && isempty(failed), sprintf( ...
-        'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f, call in %.1f, call there and back %.1f, small call %.1f; failed: %s; wrong data: %s', ...
-        1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read, t.call_in, t.call_both, t.call_small], sprintf('%s ', failed{:}), sprintf('%s, ', bad{:})));
+    if python
+        check(sprintf('%d MB: every way moves the data intact', mb), isempty(bad) && isempty(failed), sprintf( ...
+            'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f, call in %.1f, call there and back %.1f, small call %.1f; failed: %s; wrong data: %s', ...
+            1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read, t.call_in, t.call_both, t.call_small], sprintf('%s ', failed{:}), sprintf('%s, ', bad{:})));
+    else
+        check(sprintf('%d MB: every way moves the data intact', mb), isempty(bad) && isempty(failed), sprintf( ...
+            'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f; failed: %s; wrong data: %s', ...
+            1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read], sprintf('%s ', failed{:}), sprintf('%s, ', bad{:})));
+    end
 end
-t = struct();
-if usejava('jvm')
-    t.ping_socket = best(@ping_socket, port{1}, 200) / 200;
-end
-if exist('tcpclient', 'file')
-    t.ping_tcpclient = best(@ping_client, port{1}, 200) / 200;
-end
-t.ping_call = best(@ping_call, 200) / 200;
-setenv('MLB_CONNECTION', 'url');
-mlb.reset();
-fresh(home);
-mlb.call('demo/echo', 1, {1});
-t.ping_call_url = best(@ping_call, 200) / 200;
-setenv('MLB_CONNECTION', '');
-mlb.reset();
-names = fieldnames(t);
-note = '';
-for i = 1:numel(names)
-    fprintf(log, '0\t%s\t%.6f\n', names{i}, t.(names{i}));
-    note = [note sprintf('%s %.3f, ', names{i}, 1000 * t.(names{i}))]; %#ok<AGROW>
+if python
+    t = struct();
+    if usejava('jvm')
+        t.ping_socket = best(@ping_socket, port{1}, 200) / 200;
+    end
+    if exist('tcpclient', 'file')
+        t.ping_tcpclient = best(@ping_client, port{1}, 200) / 200;
+    end
+    t.ping_call = best(@ping_call, 200) / 200;
+    setenv('MLB_CONNECTION', 'url');
+    mlb.reset();
+    fresh(home);
+    mlb.call('demo/echo', 1, {1});
+    t.ping_call_url = best(@ping_call, 200) / 200;
+    setenv('MLB_CONNECTION', '');
+    mlb.reset();
+    names = fieldnames(t);
+    note = '';
+    for i = 1:numel(names)
+        fprintf(log, '0\t%s\t%.6f\n', names{i}, t.(names{i}));
+        note = [note sprintf('%s %.3f, ', names{i}, 1000 * t.(names{i}))]; %#ok<AGROW>
+    end
+    check('ms for one small exchange, by kind of connection', ~isnan(t.ping_call) && ~isnan(t.ping_call_url), ...
+        sprintf('%sJava %d (%s)', note, usejava('jvm'), regexprep(version('-java'), '\s+', ' ')));
 end
 fclose(log);
-check('ms for one small exchange, by kind of connection', ~isnan(t.ping_call) && ~isnan(t.ping_call_url), ...
-    sprintf('%sJava %d (%s)', note, usejava('jvm'), regexprep(version('-java'), '\s+', ' ')));
 end
 
 function q = ping_socket(port, count)

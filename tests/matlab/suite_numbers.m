@@ -11,25 +11,29 @@ r = reference(d);
 fingerprints(fullfile(out, 'fingerprint_numbers_inputs.txt'), d);
 fingerprints(fullfile(out, 'fingerprint_numbers.txt'), r);
 save('-v6', fullfile(out, 'numbers_reference.mat'), '-struct', 'r');
-q = mlb.call('demo/numbers', 1, {d}); q = q{1};
-names = fieldnames(q);
-f = fopen(fullfile(out, 'numbers.txt'), 'w');
-for k = 1:numel(names)
-    n = names{k};
-    naive = numel(n) > 6 && strcmp(n(end-5:end), '_naive');
-    ref = n;
-    if naive, ref = n(1:end-6); end
-    [text, close] = distance(r.(ref), q.(n));
-    fprintf(f, '%s\t%s\t%d\n', n, text, close);
-    if naive
-        fprintf('      %s  |  %s\n', n, text);
-    else
-        check(n, close, text);
+if has_python()
+    q = mlb.call('demo/numbers', 1, {d}); q = q{1};
+    names = fieldnames(q);
+    f = fopen(fullfile(out, 'numbers.txt'), 'w');
+    for k = 1:numel(names)
+        n = names{k};
+        naive = numel(n) > 6 && strcmp(n(end-5:end), '_naive');
+        ref = n;
+        if naive, ref = n(1:end-6); end
+        [text, close] = distance(r.(ref), q.(n));
+        fprintf(f, '%s\t%s\t%d\n', n, text, close);
+        if naive
+            fprintf('      %s  |  %s\n', n, text);
+        else
+            check(n, close, text);
+        end
     end
+    fclose(f);
+    missing = setdiff(fieldnames(r), regexprep(names, '_naive$', ''));
+    check('every calculation has a NumPy version', isempty(missing), sprintf('%s ', missing{:}));
+else
+    check('skipped: the comparison with NumPy needs Python', true, '');
 end
-fclose(f);
-missing = setdiff(fieldnames(r), regexprep(names, '_naive$', ''));
-check('every calculation has a NumPy version', isempty(missing), sprintf('%s ', missing{:}));
 end
 
 function [text, close] = distance(a, b)

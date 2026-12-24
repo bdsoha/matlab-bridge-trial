@@ -1,5 +1,6 @@
-function run_suites(varargin)
+function varargout = run_suites(varargin)
 %RUN_SUITES Run the named test suites, for example run_suites('values', 'faults').
+%   With an output, returns the number of failed checks instead of stopping with an error.
 %   Uses only functions that also exist in R2012a, so the same files can run there.
 here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
@@ -31,7 +32,9 @@ for k = 1:numel(varargin)
     failed = failed + bad;
     fprintf('--- %s: %d checks, %d failed, %.0f s\n', name, size(r, 1), bad, toc(t));
 end
-if failed
+if nargout
+    varargout{1} = failed;
+elseif failed
     error('tests:failed', '%d checks failed.', failed);
 end
 end
