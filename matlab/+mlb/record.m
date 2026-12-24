@@ -1,7 +1,6 @@
 function out = record(id, held, n, in, names, k)
 %RECORD Run the MATLAB code and save some calls: the first three, then fewer and fewer.
 s = mlb.state();
-f = held{1};
 s.counts(k) = s.counts(k) + 1;
 c = s.counts(k);
 mlb.state(s);
@@ -10,7 +9,7 @@ if wanted
     before = mlb.getglobal(names);
 end
 out = cell(1, n);
-[out{:}] = f(in{:});
+[out{:}] = held{1}(in{:});
 if ~wanted
     return
 end

@@ -1,13 +1,14 @@
 function id = id(f)
 %ID Name a function by file and function, because files reuse inner names.
-if iscell(f)
-    f = f{1};
-end
 if ischar(f)
     id = f;
     return
 end
-s = functions(f);
+if iscell(f)
+    s = functions(f{1});
+else
+    s = functions(f);
+end
 if isempty(s.function) || s.function(1) == '@'
     error('mlb:handle', 'mlb.run needs a named function, not an anonymous one.');
 end

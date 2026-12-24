@@ -1,15 +1,14 @@
 function out = go(c, in, n)
 %GO Run the function held in the cell C in MATLAB, in Python, or both, depending on its mode.
-%   The handle travels in a cell: MATLAB R2023b and newer slow a function down for every different handle given to it directly.
+%   The handle stays in its cell: MATLAB R2023b and newer slow a function down for every different handle it holds in a variable.
 s = mlb.state();
-f = c{1};
 out = cell(1, n);
 k = [];
 if ~isempty(s.ids)
     if ~isa(s.lookup, 'containers.Map')
         s = mlb.index(s);
     end
-    name = func2str(f);
+    name = func2str(c{1});
     j = find(name == '/' | name == '>', 1, 'last');
     if ~isempty(j)
         name = name(j+1:end);
@@ -21,7 +20,7 @@ if ~isempty(s.ids)
     end
 end
 if isempty(k)
-    [out{:}] = f(in{:});
+    [out{:}] = c{1}(in{:});
     return
 end
 g = s.globals{k};
@@ -30,7 +29,7 @@ switch s.modes{k}
         out = mlb.record(id, c, n, in, g, k);
     case 'shadow'
         before = mlb.getglobal(g);
-        [out{:}] = f(in{:});
+        [out{:}] = c{1}(in{:});
         try
             mlb.call(id, n, [in, before], g, [out, mlb.getglobal(g)]);
         catch e
@@ -43,7 +42,7 @@ switch s.modes{k}
             if ~strcmp(e.identifier, 'mlb:type')
                 rethrow(e);
             end
-            [out{:}] = f(in{:});
+            [out{:}] = c{1}(in{:});
             mlb.problem(id, e.message);
             s = mlb.state();
             if ~any(strcmp(id, s.warned))
@@ -57,6 +56,6 @@ switch s.modes{k}
         mlb.setglobal(changed, got(own+1:end));
         out = got(1:own);
     otherwise
-        [out{:}] = f(in{:});
+        [out{:}] = c{1}(in{:});
 end
 end
