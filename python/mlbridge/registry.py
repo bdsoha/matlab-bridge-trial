@@ -10,6 +10,14 @@ from .data_io import Globals, to_matlab
 EXPORTS = {}
 
 
+class MatlabError(Exception):
+    """Raise in a port to give MATLAB an error with this identifier, as the original did."""
+
+    def __init__(self, identifier, message):
+        super().__init__(message)
+        self.identifier, self.message = identifier, message
+
+
 def export(name):
     def add(f):
         EXPORTS[name] = f
@@ -33,13 +41,17 @@ def tolerance(name):
 
 
 def invoke(name, args, nargout, names=None):
-    """Return the outputs, then the values of all listed globals."""
+    """Return the outputs, then the values of all listed globals. A port may take g (globals) and nargout."""
     if name not in EXPORTS:
         raise LookupError(f"{name} has no Python version")
     g = Globals(names or {})
-    if not g and "g" in inspect.signature(EXPORTS[name]).parameters:
+    wanted = inspect.signature(EXPORTS[name]).parameters
+    if not g and "g" in wanted:
         raise LookupError(f"{name} uses globals, but none are listed. In MATLAB: mlb.globals('{name}', {{'NAME', ...}})")
-    out = EXPORTS[name](*args, g=g) if g else EXPORTS[name](*args)
+    extra = {"g": g} if g else {}
+    if "nargout" in wanted:
+        extra["nargout"] = nargout
+    out = EXPORTS[name](*args, **extra)
     out = () if out is None else out if isinstance(out, tuple) else (out,)
     if len(out) < nargout:
         raise ValueError(f"MATLAB asked {name} for {nargout} outputs; Python returned {len(out)}.")

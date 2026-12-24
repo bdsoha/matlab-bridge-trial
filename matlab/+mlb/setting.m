@@ -1,15 +1,28 @@
-function setting(name, field, value)
-%SETTING Change one setting of a function and save them all for the next session.
+function setting(names, field, values)
+%SETTING Change one setting of a function, or of a cell of functions, and save them all for the next session.
+%   For a cell of functions, VALUES is one value for all or a cell with one value each.
 s = mlb.state();
-k = find(strcmp(name, s.ids));
-if isempty(k)
-    k = numel(s.ids) + 1;
-    s.ids{k} = name;
-    s.modes{k} = 'matlab';
-    s.globals{k} = {};
-    s.counts(k) = 0;
+if ~iscell(names)
+    names = {names};
+    values = {values};
+elseif ischar(values)
+    values = repmat({values}, size(names));
 end
-s.(field){k} = value;
+[found, k] = ismember(names, s.ids);
+for i = find(~found(:)')
+    j = find(strcmp(names{i}, s.ids), 1);
+    if isempty(j)
+        j = numel(s.ids) + 1;
+        s.ids{j} = names{i};
+        s.modes{j} = 'matlab';
+        s.globals{j} = {};
+        s.counts(j) = 0;
+    end
+    k(i) = j;
+end
+for i = 1:numel(names)
+    s.(field){k(i)} = values{i};
+end
 if ~exist(s.home, 'dir')
     [~, ~] = mkdir(s.home);
 end

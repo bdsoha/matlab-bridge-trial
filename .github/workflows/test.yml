@@ -46,15 +46,17 @@ jobs:
           python - <<'EOF' >> "$GITHUB_ENV"
           import os, sys
           print("MLB_PYTHON=" + sys.executable)
-          print("PYTHONPATH=" + os.path.abspath("python"))
+          print("PYTHONPATH=" + os.pathsep.join([os.path.abspath("python"), os.path.abspath("out/sim_code")]))
           print("MLB_CONTRACTS=" + os.path.abspath("contracts/tolerances.json"))
-          print("MLB_PORTS=ports.straight,ports.demo,ports.numbers,ports.plant")
+          print("MLB_PORTS=ports.straight,ports.demo,ports.numbers,ports.plant,sim_ports")
           print("PYTHONUTF8=1")
           EOF
+      - name: Generate the made-up legacy program
+        run: python trial/sim/generate.py out/sim_code --functions ${{ matrix.suites == 'heavy' && 5000 || 300 }} --sections ${{ matrix.suites == 'heavy' && 400 || 40 }}
       - uses: matlab-actions/run-command@v3
-        timeout-minutes: 12
+        timeout-minutes: 15
         with:
-          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults''' }})
+          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight'', ''sim''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults'', ''sim''' }})
       - name: Compare recorded calls
         if: always() && matrix.suites == 'heavy'
         shell: bash
@@ -72,4 +74,6 @@ jobs:
             out/numbers.txt
             out/**/service_*.log
             out/**/problems.log
+            out/sim/shadow.jsonl
+            out/sim_code/sim_manifest.txt
           retention-days: 7

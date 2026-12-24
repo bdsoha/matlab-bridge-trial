@@ -85,6 +85,8 @@ def main():
             try:
                 with one_at_a_time:
                     text = handle(q["call"], a.home)
+            except registry.MatlabError as e:
+                text = f"raise\n{e.identifier}\n{e.message}"
             except Exception:
                 text = "error\n" + traceback.format_exc()
             text = text.rstrip("\n") + "\n"

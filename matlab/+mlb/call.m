@@ -59,6 +59,11 @@ if ~strncmp(msg, 'ok', 2)
     if big
         delete([base '_*']);
     end
+    if strncmp(msg, 'raise', 5)
+        part = regexp(strtrim(msg), '\n', 'split');
+        text = sprintf('%s\n', part{3:end});
+        error(struct('identifier', part{2}, 'message', text(1:end-1)));
+    end
     error('mlb:python', 'Python error in %s:\n%s', id, msg);
 end
 out = {};
