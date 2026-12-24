@@ -5,7 +5,11 @@ warning('off', 'all');
 addpath(fullfile(here, 'pieces'));
 old = fullfile(here, 'original', 'src');
 F = {'zfirstac', 'zfirstacAll', 'zmultanalytFineCSPB', 'zsmoothmapB', 'zcombineRanking4', 'zrefineF06m'};
-[x, fs] = audioread(fullfile(old, 'vaiueo2d.wav'));
+if exist('audioread', 'file')
+    [x, fs] = audioread(fullfile(old, 'vaiueo2d.wav'));
+else
+    [x, fs] = wavread(fullfile(old, 'vaiueo2d.wav')); %#ok<DWVRD>
+end
 p = struct('DisplayPlots', 0);
 mlb.call('MulticueF0v14/zfirstac', 1, {x, fs, 100, 30});
 v = {'original', 'matlab'; 'wrapped', 'matlab'; 'wrapped', 'shadow'; 'wrapped', 'python'; 'wrapped_loop', 'python'; 'wrapped', 'matlab'; 'original', 'matlab'};

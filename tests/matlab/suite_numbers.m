@@ -8,6 +8,8 @@ d.big = d.x * 1e300; d.tiny = d.x * 1e-310; d.mixed = [1e16; 1; -1e16; d.x];
 d.large = rand(1000, 1) * 1e15; d.A = randn(60) + 10 * eye(60); d.b = randn(60, 1); d.H = hilb(8);
 d.many = randn(1e6, 1); d.f = [0.5 1 0.25]; d.v = [3 1 NaN 2];
 r = reference(d);
+fingerprints(fullfile(out, 'fingerprint_numbers_inputs.txt'), d);
+fingerprints(fullfile(out, 'fingerprint_numbers.txt'), r);
 q = mlb.call('demo/numbers', 1, {d}); q = q{1};
 names = fieldnames(q);
 f = fopen(fullfile(out, 'numbers.txt'), 'w');

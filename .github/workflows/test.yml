@@ -56,7 +56,7 @@ jobs:
       - uses: matlab-actions/run-command@v3
         timeout-minutes: 15
         with:
-          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight'', ''sim''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults'', ''sim''' }})
+          command: addpath(fullfile('tests', 'matlab')); run_suites(${{ matrix.suites == 'heavy' && '''selftest'', ''faults'', ''large'', ''straight'', ''sim''' || '''selftest'', ''values'', ''numbers'', ''monolith'', ''faults'', ''copy'', ''sim''' }})
       - name: Compare recorded calls
         if: always() && matrix.suites == 'heavy'
         shell: bash
@@ -72,6 +72,8 @@ jobs:
           path: |
             out/results_*.txt
             out/numbers.txt
+            out/copy.txt
+            out/fingerprint_*.txt
             out/**/service_*.log
             out/**/problems.log
             out/sim/shadow.jsonl

@@ -1,0 +1,177 @@
+function suite_copy(out)
+%SUITE_COPY Time each way of moving one large array between MATLAB and Python, one stage at a time.
+%   Every time goes to out/copy.txt, to compare releases and systems. Each stage runs twice; the faster run counts.
+home = fullfile(out, 'copy');
+mlb.call('demo/echo', 1, {1});
+places = {home};
+if exist('/dev/shm', 'dir'), places{2} = '/dev/shm'; end
+port = mlb.call('demo/byte_server', 1, {});
+log = fopen(fullfile(out, 'copy.txt'), 'w');
+for mb = [1 16 256]
+    z = randn(1024, mb * 128);
+    n = numel(z);
+    t = struct();
+    mat = fullfile(home, 'copy.mat');
+    t.matlab_save_v6 = best(@put_mat, mat, z);
+    [t.matlab_load_v6, q] = best(@get_mat, mat);
+    ok = isequal(q, z);
+    for k = 1:numel(places)
+        tag = '';
+        if k > 1, tag = '_shm'; end
+        raw = fullfile(places{k}, sprintf('mlb_copy_%d.bin', feature('getpid')));
+        t.(['matlab_fwrite' tag]) = best(@put_raw, raw, z);
+        [t.(['matlab_fread' tag]), q] = best(@get_raw, raw, n);
+        ok = ok && isequal(q, z(:));
+        t.(['matlab_map_write' tag]) = best(@put_map, raw, -z);
+        [t.(['matlab_map_read' tag]), q] = best(@get_map, raw, size(z));
+        ok = ok && isequal(q, -z);
+        t.(['matlab_map_read_part' tag]) = best(@get_map_part, raw, size(z));
+        [s, p] = best(@call_once, 'demo/copy_probe', {mat, raw, size(z)}); %#ok<ASGLU>
+        if isstruct(p)
+            f = fieldnames(p);
+            for i = 1:numel(f)
+                t.(['python_' f{i} tag]) = p.(f{i});
+            end
+        else
+            ok = false;
+        end
+        delete(raw);
+    end
+    delete(mat);
+    t.matlab_sum = best(@total, z);
+    if usejava('jvm')
+        t.matlab_md5 = best(@md5, z);
+        [t.socket_put, q] = best(@put_socket, port{1}, z);
+        ok = ok && isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6;
+        [t.socket_get, q] = best(@get_socket, port{1}, n);
+        ok = ok && isequal(q, (0:n - 1)');
+    end
+    t.call_small = best(@call_once, 'demo/echo', {1});
+    [t.call_in, q] = best(@call_once, 'demo/total', {z});
+    ok = ok && isequal(size(q), [1 1]) && abs(q - sum(z(:))) < 1e-6;
+    [t.call_both, q] = best(@call_once, 'demo/echo', {z});
+    ok = ok && isequal(q, z);
+    clear q
+    names = fieldnames(t);
+    failed = {};
+    for i = 1:numel(names)
+        fprintf(log, '%d\t%s\t%.6f\n', mb, names{i}, t.(names{i}));
+        if isnan(t.(names{i})), failed{end + 1} = names{i}; end %#ok<AGROW>
+    end
+    check(sprintf('%d MB: every way moves the data intact', mb), ok && isempty(failed), sprintf( ...
+        'ms: fwrite %.1f, fread %.1f, map write %.1f, map read %.1f, call in %.1f, call there and back %.1f, small call %.1f; failed: %s', ...
+        1000 * [t.matlab_fwrite, t.matlab_fread, t.matlab_map_write, t.matlab_map_read, t.call_in, t.call_both, t.call_small], sprintf('%s ', failed{:})));
+end
+fclose(log);
+end
+
+function [s, q] = best(f, varargin)
+s = Inf;
+q = [];
+for k = 1:2
+    try
+        t = tic; q = f(varargin{:}); s = min(s, toc(t));
+    catch e
+        fprintf('      %s failed: %s\n', func2str(f), regexprep(e.message, '\s+', ' '));
+        s = NaN;
+        q = [];
+        return
+    end
+end
+end
+
+function q = put_mat(mat, z) %#ok<INUSD>
+save('-v6', mat, 'z');
+q = 0;
+end
+
+function q = get_mat(mat)
+q = load(mat);
+q = q.z;
+end
+
+function q = put_raw(name, z)
+f = fopen(name, 'w');
+q = fwrite(f, z, 'double');
+fclose(f);
+end
+
+function q = get_raw(name, n)
+f = fopen(name);
+q = fread(f, n, 'double=>double');
+fclose(f);
+end
+
+function q = put_map(name, z)
+m = memmapfile(name, 'Format', {'double', size(z), 'x'}, 'Writable', true);
+m.Data.x = z;
+q = 0;
+end
+
+function q = get_map(name, sz)
+m = memmapfile(name, 'Format', {'double', sz, 'x'});
+q = m.Data.x;
+end
+
+function q = get_map_part(name, sz)
+m = memmapfile(name, 'Format', {'double', sz, 'x'});
+q = m.Data.x(1:1000);
+end
+
+function q = total(z)
+q = sum(z(:));
+end
+
+function q = md5(z)
+d = java.security.MessageDigest.getInstance('MD5');
+step = 2^20;
+for a = 1:step:numel(z)
+    d.update(typecast(z(a:min(end, a + step - 1)), 'int8'));
+end
+q = d.digest();
+end
+
+function q = put_socket(port, z)
+s = java.net.Socket('127.0.0.1', port);
+s.setTcpNoDelay(true);
+to = s.getOutputStream();
+from = java.io.BufferedReader(java.io.InputStreamReader(s.getInputStream()));
+to.write(uint8(sprintf('put %d\n', 8 * numel(z))));
+step = 2^20;
+for a = 1:step:numel(z)
+    to.write(typecast(z(a:min(end, a + step - 1)), 'int8'));
+end
+to.flush();
+q = str2double(char(from.readLine()));
+s.close();
+end
+
+function q = get_socket(port, n)
+s = java.net.Socket('127.0.0.1', port);
+s.setTcpNoDelay(true);
+to = s.getOutputStream();
+to.write(uint8(sprintf('get %d\n', 8 * n)));
+to.flush();
+ch = java.nio.channels.Channels.newChannel(s.getInputStream());
+step = 2^20;
+buf = java.nio.ByteBuffer.allocate(8 * step);
+q = zeros(n, 1);
+for a = 1:step:n
+    b = min(n, a + step - 1);
+    buf.clear();
+    buf.limit(8 * (b - a + 1));
+    while buf.hasRemaining()
+        if ch.read(buf) < 0
+            error('copy:closed', 'The connection closed after %d of %d values.', a - 1, n);
+        end
+    end
+    bytes = buf.array();
+    q(a:b) = typecast(bytes(1:8 * (b - a + 1)), 'double');
+end
+s.close();
+end
+
+function q = call_once(id, in)
+q = mlb.call(id, 1, in);
+q = q{1};
+end
