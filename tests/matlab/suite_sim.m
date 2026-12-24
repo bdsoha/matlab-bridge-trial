@@ -119,19 +119,86 @@ check('time for one run', true, sprintf('unlisted %.2f s, listed %.2f s, python 
     plain, listed, python, (listed - plain) / numel(units) * 1000));
 
 lines = numel(regexp(fileread(fullfile(code, 'sim_script.m')), '\n'));
-evalin('base', 'sim_script'); a = evalin('base', 'result');
-evalin('base', 'sim_script'); b = evalin('base', 'result');
-check('the huge script runs twice with the same results', same_bits(a, b) && all(isfinite(a.final)), ...
-    sprintf('%d lines, %d results', lines, numel(fieldnames(a))));
-made = dir(fullfile(code, 'sim_script_cut_s*.m'));
-if ~isempty(made)
-    evalin('base', 'sim_script_cut'); c = evalin('base', 'result');
-    check('the huge script gives the same results with sections cut into functions', same_bits(a, c), sprintf('%d sections are functions now', numel(made)));
-    mlb.mode(regexprep({made.name}, '\.m$', ''), 'record');
-    evalin('base', 'sim_script_cut'); c = evalin('base', 'result');
-    kept = dir(fullfile(home, 'recordings', 'sim_script_cut_s*'));
-    check('the cut sections can be recorded', same_bits(a, c) && ~isempty(kept), sprintf('%d recordings', numel(kept)));
+evalin('base', 'sim_script'); a = left_behind();
+evalin('base', 'sim_script'); b = left_behind();
+check('the huge script runs twice with the same results', same_bits(a.result, b.result) && all(isfinite(a.result.final)), ...
+    sprintf('%d lines, %d results, %d variables left behind', lines, numel(fieldnames(a.result)), numel(fieldnames(a))));
+steady = fieldnames(a);
+steady = steady(cellfun(@(n) isfield(b, n) && same_bits(a.(n), b.(n)), steady));
+scripts = {'sim_script_cut', 'sim_script_slim'};
+titles = {'cut script', 'cut script that hands back only what is read later'};
+for v = 1:numel(scripts)
+    made = dir(fullfile(code, [scripts{v} '_s*.m']));
+    if isempty(made), continue, end
+    parts = regexprep({made.name}, '\.m$', '');
+    wanted = steady;
+    if v == 2, wanted = {'result'}; end
+    evalin('base', scripts{v}); c = left_behind();
+    bad = changed(a, c, wanted, v == 1);
+    check([titles{v} ': what it leaves behind is the same'], isempty(bad), ...
+        sprintf('%d sections are functions, %d variables compared %s', numel(parts), numel(wanted), few(bad)));
+    mlb.mode(parts, 'record');
+    evalin('base', scripts{v}); c = left_behind();
+    mlb.mode(parts, 'matlab');
+    kept = dir(fullfile(home, 'recordings', [scripts{v} '_s*']));
+    missing = setdiff(parts, {kept.name});
+    why = '';
+    if exist(fullfile(home, 'problems.log'), 'file')
+        noted = regexp(fileread(fullfile(home, 'problems.log')), '[^\n]*\n', 'match');
+        noted = noted(~cellfun('isempty', strfind(noted, scripts{v}))); %#ok<STRCL1>
+        if ~isempty(noted), why = strtrim(noted{1}); end
+    end
+    check([titles{v} ': every section can be recorded'], isempty(changed(a, c, wanted, v == 1)) && isempty(missing), ...
+        sprintf('%d of %d recorded %s %s', numel(parts) - numel(missing), numel(parts), few(missing), why));
 end
+
+trap = fullfile(home, 'trap');
+if ~exist(trap, 'dir'), mkdir(trap); end
+put(fullfile(trap, 'trap_script.m'), sprintf('gamma = 3;\n'));
+put(fullfile(trap, 'trap_function.m'), sprintf('function y = trap_function()\ntrap_script\ny = gamma + 1;\nend\n'));
+addpath(trap);
+try
+    note = sprintf('the function gives %g', trap_function());
+catch e
+    note = ['the function fails: ' e.identifier];
+end
+rmpath(trap);
+check('note: a script run by a function sets a variable named like a function', true, note);
+end
+
+function w = left_behind()
+names = evalin('base', 'who');
+w = struct();
+for k = 1:numel(names)
+    w.(names{k}) = evalin('base', names{k});
+end
+end
+
+function bad = changed(a, c, names, whole)
+bad = {};
+for k = 1:numel(names)
+    n = names{k};
+    if ~isfield(c, n)
+        bad{end+1} = [n ': gone']; %#ok<AGROW>
+        continue
+    end
+    [ok, why] = same_bits(a.(n), c.(n));
+    if ~ok
+        bad{end+1} = [n ': ' why]; %#ok<AGROW>
+    end
+end
+if whole
+    new = setdiff(fieldnames(c), fieldnames(a));
+    for k = 1:numel(new)
+        bad{end+1} = [new{k} ': new']; %#ok<AGROW>
+    end
+end
+end
+
+function put(file, text)
+fid = fopen(file, 'w');
+fprintf(fid, '%s', text);
+fclose(fid);
 end
 
 function bad = differ(a, b, names, tol)
